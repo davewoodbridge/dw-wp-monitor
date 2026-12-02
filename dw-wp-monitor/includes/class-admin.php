@@ -1,0 +1,541 @@
+<?php
+/**
+ * Admin menus, page renderers, form handlers, and AJAX endpoints for DW WP Monitor.
+ * All pages and endpoints strictly require the Administrator 'manage_options' capability.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class DW_WPM_Admin {
+
+	/**
+	 * Register all WP Admin hooks.
+	 */
+	public function init() {
+		add_action( 'admin_menu', array( $this, 'register_menus' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'admin_notices', array( $this, 'render_global_alert_notice' ) );
+
+		// Form POST handlers.
+		add_action( 'admin_post_dw_wpm_save_site', array( $this, 'handle_save_site' ) );
+		add_action( 'admin_post_dw_wpm_delete_site', array( $this, 'handle_delete_site' ) );
+		add_action( 'admin_post_dw_wpm_save_group', array( $this, 'handle_save_group' ) );
+		add_action( 'admin_post_dw_wpm_delete_group', array( $this, 'handle_delete_group' ) );
+		add_action( 'admin_post_dw_wpm_save_settings', array( $this, 'handle_save_settings' ) );
+
+		// AJAX handlers.
+		add_action( 'wp_ajax_dw_wpm_test_connection', array( $this, 'ajax_test_connection' ) );
+		add_action( 'wp_ajax_dw_wpm_sync_site', array( $this, 'ajax_sync_site' ) );
+		add_action( 'wp_ajax_dw_wpm_ping_site', array( $this, 'ajax_ping_site' ) );
+		add_action( 'wp_ajax_dw_wpm_run_pagespeed', array( $this, 'ajax_run_pagespeed' ) );
+		add_action( 'wp_ajax_dw_wpm_update_plugin', array( $this, 'ajax_update_plugin' ) );
+		add_action( 'wp_ajax_dw_wpm_dismiss_ps_flag', array( $this, 'ajax_dismiss_ps_flag' ) );
+		add_action( 'wp_ajax_dw_wpm_send_test_email', array( $this, 'ajax_send_test_email' ) );
+	}
+
+	/**
+	 * Register top-level DW WP Monitor menu and submenus (administrators only).
+	 */
+	public function register_menus() {
+		$alert_count = DW_WPM_DB::get_alert_count();
+		$menu_title  = __( 'DW WP Monitor', 'dw-wp-monitor' );
+		if ( $alert_count > 0 ) {
+			$menu_title .= sprintf(
+				' <span class="update-plugins count-%1$d"><span class="plugin-count">%1$d</span></span>',
+				$alert_count
+			);
+		}
+
+		add_menu_page(
+			__( 'DW WP Monitor', 'dw-wp-monitor' ),
+			$menu_title,
+			'manage_options',
+			'dw-wpm-dashboard',
+			array( $this, 'render_dashboard' ),
+			'dashicons-visibility',
+			58
+		);
+
+		add_submenu_page(
+			'dw-wpm-dashboard',
+			__( 'Dashboard', 'dw-wp-monitor' ),
+			__( 'Dashboard', 'dw-wp-monitor' ),
+			'manage_options',
+			'dw-wpm-dashboard',
+			array( $this, 'render_dashboard' )
+		);
+
+		add_submenu_page(
+			'dw-wpm-dashboard',
+			__( 'Sites & Groups', 'dw-wp-monitor' ),
+			__( 'Sites & Groups', 'dw-wp-monitor' ),
+			'manage_options',
+			'dw-wpm-sites',
+			array( $this, 'render_sites_manage' )
+		);
+
+		add_submenu_page(
+			'dw-wpm-dashboard',
+			__( 'DW WP Monitor Settings', 'dw-wp-monitor' ),
+			__( 'Settings', 'dw-wp-monitor' ),
+			'manage_options',
+			'dw-wpm-settings',
+			array( $this, 'render_settings' )
+		);
+
+		// Hidden detail page for individual site inspection & plugin updates.
+		add_submenu_page(
+			null,
+			__( 'Site Details', 'dw-wp-monitor' ),
+			__( 'Site Details', 'dw-wp-monitor' ),
+			'manage_options',
+			'dw-wpm-site',
+			array( $this, 'render_site_detail' )
+		);
+	}
+
+	/**
+	 * Enqueue admin CSS and JS on DW WP Monitor pages only.
+	 *
+	 * @param string $hook Current admin page hook.
+	 */
+	public function enqueue_assets( $hook ) {
+		if ( false === strpos( (string) $hook, 'dw-wpm-' ) ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'dw-wpm-admin',
+			DW_WPM_URL . 'assets/css/admin.css',
+			array(),
+			DW_WPM_VERSION
+		);
+
+		wp_enqueue_script(
+			'dw-wpm-admin',
+			DW_WPM_URL . 'assets/js/admin.js',
+			array(),
+			DW_WPM_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'dw-wpm-admin',
+			'dwWpm',
+			array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'dw_wpm_ajax' ),
+			)
+		);
+	}
+
+	/**
+	 * Show a prominent admin notice on the WP Dashboard & DW WP Monitor pages if any site is down or PageSpeed flagged.
+	 */
+	public function render_global_alert_notice() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$screen = get_current_screen();
+		if ( ! $screen || ( 'dashboard' !== $screen->id && false === strpos( $screen->id, 'dw-wpm-' ) ) ) {
+			return;
+		}
+
+		$alert_count = DW_WPM_DB::get_alert_count();
+		if ( $alert_count <= 0 ) {
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-error"><p><strong>%s:</strong> %s <a href="%s">%s</a></p></div>',
+			esc_html__( 'DW WP Monitor Alert', 'dw-wp-monitor' ),
+			esc_html(
+				sprintf(
+					/* translators: %d: number of flagged sites */
+					_n( '%d monitored site currently has an active downtime or PageSpeed alert.', '%d monitored sites currently have active downtime or PageSpeed alerts.', $alert_count, 'dw-wp-monitor' ),
+					$alert_count
+				)
+			),
+			esc_url( admin_url( 'admin.php?page=dw-wpm-dashboard' ) ),
+			esc_html__( 'View Monitor Dashboard &rarr;', 'dw-wp-monitor' )
+		);
+	}
+
+	/**
+	 * Page renderers.
+	 */
+	public function render_dashboard() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access DW WP Monitor.', 'dw-wp-monitor' ) );
+		}
+
+		$groups   = DW_WPM_DB::get_groups();
+		$sites    = DW_WPM_DB::get_sites( false );
+		$settings = DW_WPM_Settings::get_all();
+
+		include DW_WPM_DIR . 'admin/views/dashboard.php';
+	}
+
+	public function render_site_detail() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access DW WP Monitor.', 'dw-wp-monitor' ) );
+		}
+
+		$site_id = isset( $_GET['site_id'] ) ? (int) $_GET['site_id'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_die( esc_html__( 'Site not found.', 'dw-wp-monitor' ) );
+		}
+
+		$payload        = ! empty( $site->status_payload ) ? json_decode( $site->status_payload, true ) : array();
+		$uptime_logs    = DW_WPM_DB::get_uptime_logs( $site->id, 25 );
+		$pagespeed_logs = DW_WPM_DB::get_pagespeed_logs( $site->id, 20 );
+		$activity_logs  = DW_WPM_DB::get_activity_logs( $site->id, 25 );
+		$uptime_7d      = DW_WPM_DB::get_uptime_percentage( $site->id, 7 );
+		$uptime_30d     = DW_WPM_DB::get_uptime_percentage( $site->id, 30 );
+		$settings       = DW_WPM_Settings::get_all();
+
+		include DW_WPM_DIR . 'admin/views/site-detail.php';
+	}
+
+	public function render_sites_manage() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access DW WP Monitor.', 'dw-wp-monitor' ) );
+		}
+
+		$groups    = DW_WPM_DB::get_groups();
+		$sites     = DW_WPM_DB::get_sites( false );
+		$edit_id   = isset( $_GET['edit_site'] ) ? (int) $_GET['edit_site'] : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$edit_site = $edit_id ? DW_WPM_DB::get_site( $edit_id ) : null;
+
+		include DW_WPM_DIR . 'admin/views/sites-manage.php';
+	}
+
+	public function render_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to access DW WP Monitor.', 'dw-wp-monitor' ) );
+		}
+
+		$settings = DW_WPM_Settings::get_all();
+		include DW_WPM_DIR . 'admin/views/settings.php';
+	}
+
+	/**
+	 * POST Form Handlers.
+	 */
+	public function handle_save_site() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+		check_admin_referer( 'dw_wpm_save_site' );
+
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$data    = array(
+			'name'      => isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'url'       => isset( $_POST['url'] ) ? wp_unslash( $_POST['url'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'group_id'  => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
+			'api_key'   => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'notes'     => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'is_active' => ! empty( $_POST['is_active'] ),
+		);
+
+		$saved_id = DW_WPM_DB::save_site( $data, $site_id );
+		if ( $saved_id && 0 === $site_id ) {
+			DW_WPM_DB::log_activity( $saved_id, 'site_added', 'info', 'Site added to DW WP Monitor.' );
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'   => 'dw-wpm-sites',
+					'notice' => $saved_id ? 'site_saved' : 'error',
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	public function handle_delete_site() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		check_admin_referer( 'dw_wpm_delete_site_' . $site_id );
+
+		if ( $site_id > 0 ) {
+			DW_WPM_DB::delete_site( $site_id );
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'   => 'dw-wpm-sites',
+					'notice' => 'site_deleted',
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	public function handle_save_group() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+		check_admin_referer( 'dw_wpm_save_group' );
+
+		$group_id = isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0;
+		$name     = isset( $_POST['group_name'] ) ? sanitize_text_field( wp_unslash( $_POST['group_name'] ) ) : '';
+		$color    = isset( $_POST['group_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['group_color'] ) ) : '#1d4ed8';
+
+		if ( '' !== $name ) {
+			if ( $group_id > 0 ) {
+				DW_WPM_DB::update_group( $group_id, $name, $color ? $color : '#1d4ed8' );
+			} else {
+				DW_WPM_DB::create_group( $name, $color ? $color : '#1d4ed8', 10 );
+			}
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'   => 'dw-wpm-sites',
+					'notice' => 'group_saved',
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	public function handle_delete_group() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+		$group_id = isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0;
+		check_admin_referer( 'dw_wpm_delete_group_' . $group_id );
+
+		if ( $group_id > 0 ) {
+			DW_WPM_DB::delete_group( $group_id );
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'   => 'dw-wpm-sites',
+					'notice' => 'group_deleted',
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	public function handle_save_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+		check_admin_referer( 'dw_wpm_save_settings' );
+
+		DW_WPM_Settings::save( wp_unslash( $_POST ) );
+
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page'    => 'dw-wpm-settings',
+					'updated' => '1',
+				),
+				admin_url( 'admin.php' )
+			)
+		);
+		exit;
+	}
+
+	/**
+	 * Verify AJAX capability and nonce.
+	 */
+	private function verify_ajax() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unauthorized.', 'dw-wp-monitor' ) ), 403 );
+		}
+		check_ajax_referer( 'dw_wpm_ajax', 'nonce' );
+	}
+
+	/**
+	 * AJAX: Test agent connection.
+	 */
+	public function ajax_test_connection() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Agent_Client::test_connection( $site );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		wp_send_json_success(
+			array(
+				'message' => sprintf(
+					'Connected to %s (WP %s, Agent v%s).',
+					isset( $res['site_name'] ) ? $res['site_name'] : $site->name,
+					isset( $res['wp_version'] ) ? $res['wp_version'] : '?',
+					isset( $res['agent_version'] ) ? $res['agent_version'] : '?'
+				),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Sync site telemetry.
+	 */
+	public function ajax_sync_site() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Agent_Client::sync_site( $site );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		wp_send_json_success(
+			array(
+				'message'        => sprintf( 'Synced %s (%d plugin updates).', $site->name, isset( $res['plugins_update_count'] ) ? (int) $res['plugins_update_count'] : 0 ),
+				'plugin_updates' => isset( $res['plugins_update_count'] ) ? (int) $res['plugins_update_count'] : 0,
+				'wp_version'     => isset( $res['wp_version'] ) ? $res['wp_version'] : '',
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Ping site for uptime now.
+	 */
+	public function ajax_ping_site() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Uptime_Monitor::check_site( $site );
+		wp_send_json_success(
+			array(
+				'message' => $res['up']
+					? sprintf( '%s is UP (HTTP %d, %d ms).', $site->name, $res['http_code'], $res['response_ms'] )
+					: sprintf( '%s FAILED (HTTP %d: %s).', $site->name, $res['http_code'], $res['error'] ),
+				'result'  => $res,
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Run PageSpeed Insights now.
+	 */
+	public function ajax_run_pagespeed() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$results = DW_WPM_PageSpeed::run_for_site( $site );
+		$parts   = array();
+		foreach ( $results as $strategy => $res ) {
+			if ( is_wp_error( $res ) ) {
+				$parts[] = ucfirst( $strategy ) . ': Error (' . $res->get_error_message() . ')';
+			} else {
+				$parts[] = ucfirst( $strategy ) . ': ' . $res['performance'] . '/100';
+			}
+		}
+
+		wp_send_json_success(
+			array(
+				'message' => sprintf( 'PageSpeed complete for %s — %s', $site->name, implode( ', ', $parts ) ),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Remotely update a single plugin on a child site.
+	 */
+	public function ajax_update_plugin() {
+		$this->verify_ajax();
+		$site_id     = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$plugin_file = isset( $_POST['plugin'] ) ? sanitize_text_field( wp_unslash( $_POST['plugin'] ) ) : '';
+
+		$site = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site || '' === $plugin_file ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid site or plugin.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Agent_Client::update_plugin( $site, $plugin_file );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		if ( empty( $res['success'] ) ) {
+			wp_send_json_error(
+				array(
+					'message' => ! empty( $res['error'] ) ? $res['error'] : __( 'Plugin update failed.', 'dw-wp-monitor' ),
+				)
+			);
+		}
+
+		$health_note = ! empty( $res['post_update_healthy'] )
+			? sprintf( 'Site healthy (HTTP %d).', (int) $res['post_update_http_code'] )
+			: sprintf( 'WARNING: Site returned HTTP %d after update!', (int) $res['post_update_http_code'] );
+
+		wp_send_json_success(
+			array(
+				'message'     => sprintf(
+					'Updated %s (%s -> %s). %s',
+					$plugin_file,
+					isset( $res['old_version'] ) ? $res['old_version'] : '?',
+					isset( $res['new_version'] ) ? $res['new_version'] : '?',
+					$health_note
+				),
+				'new_version' => isset( $res['new_version'] ) ? $res['new_version'] : '',
+				'healthy'     => ! empty( $res['post_update_healthy'] ),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Dismiss PageSpeed alert flag for a site.
+	 */
+	public function ajax_dismiss_ps_flag() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		if ( $site_id <= 0 ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid site.', 'dw-wp-monitor' ) ) );
+		}
+
+		DW_WPM_DB::update_site_fields( $site_id, array( 'ps_flagged' => 0 ) );
+		wp_send_json_success( array( 'message' => __( 'PageSpeed flag dismissed.', 'dw-wp-monitor' ) ) );
+	}
+
+	/**
+	 * AJAX: Send a test alert email.
+	 */
+	public function ajax_send_test_email() {
+		$this->verify_ajax();
+		$sent = DW_WPM_Notifier::send_test_email();
+		if ( $sent ) {
+			wp_send_json_success( array( 'message' => __( 'Test email sent! Check your inbox.', 'dw-wp-monitor' ) ) );
+		}
+		wp_send_json_error( array( 'message' => __( 'Failed to send test email. Check your recipient address and WordPress SMTP configuration.', 'dw-wp-monitor' ) ) );
+	}
+}

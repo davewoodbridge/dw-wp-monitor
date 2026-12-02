@@ -1,0 +1,214 @@
+<?php
+/**
+ * Signed REST API client for communicating with DW WP Monitor Agent on child sites.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class DW_WPM_Agent_Client {
+
+	const AGENT_NAMESPACE = '/dw-wpm-agent/v1';
+
+	/**
+	 * Send a signed request to a child site's agent endpoint.
+	 *
+	 * @param object $site     Site DB row.
+	 * @param string $method   HTTP method (GET or POST).
+	 * @param string $endpoint Endpoint path relative to namespace (e.g. '/status').
+	 * @param array  $body     Optional body array for POST.
+	 * @param int    $timeout  Timeout in seconds.
+	 * @return array|WP_Error Decoded JSON response array or WP_Error.
+	 */
+	public static function request( $site, $method, $endpoint, $body = array(), $timeout = 30 ) {
+		$secret = DW_WPM_Crypto::decrypt( $site->api_key );
+		if ( '' === $secret ) {
+			return new WP_Error( 'dw_wpm_no_key', __( 'No API secret key configured for this site.', 'dw-wp-monitor' ) );
+		}
+
+		$route    = self::AGENT_NAMESPACE . $endpoint;
+		$url      = untrailingslashit( $site->url ) . '/wp-json' . $route;
+		$method   = strtoupper( $method );
+		$raw_body = ( 'POST' === $method ) ? wp_json_encode( $body ) : '';
+
+		$timestamp = (string) time();
+		try {
+			$nonce = bin2hex( random_bytes( 16 ) );
+		} catch ( Exception $e ) {
+			$nonce = wp_generate_password( 32, false, false );
+		}
+
+		$payload   = $timestamp . "\n" . $nonce . "\n" . $method . "\n" . $route . "\n" . $raw_body;
+		$signature = hash_hmac( 'sha256', $payload, $secret );
+
+		$args = array(
+			'method'      => $method,
+			'timeout'     => $timeout,
+			'redirection' => 3,
+			'headers'     => array(
+				'Content-Type'       => 'application/json',
+				'Accept'             => 'application/json',
+				'X-DW-WPM-Timestamp' => $timestamp,
+				'X-DW-WPM-Nonce'     => $nonce,
+				'X-DW-WPM-Signature' => $signature,
+			),
+		);
+
+		if ( 'POST' === $method ) {
+			$args['body'] = $raw_body;
+		}
+
+		$response = wp_remote_request( $url, $args );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$text = wp_remote_retrieve_body( $response );
+		$data = json_decode( $text, true );
+
+		if ( $code < 200 || $code >= 300 ) {
+			$msg = ( is_array( $data ) && ! empty( $data['message'] ) )
+				? $data['message']
+				: sprintf( 'HTTP %d returned from agent endpoint.', $code );
+			return new WP_Error( 'dw_wpm_agent_http_' . $code, $msg );
+		}
+
+		if ( ! is_array( $data ) ) {
+			return new WP_Error( 'dw_wpm_invalid_json', __( 'Agent returned an invalid JSON response.', 'dw-wp-monitor' ) );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Test connectivity and HMAC auth to a child site.
+	 *
+	 * @param object $site Site row.
+	 * @return array|WP_Error
+	 */
+	public static function test_connection( $site ) {
+		return self::request( $site, 'GET', '/ping', array(), 15 );
+	}
+
+	/**
+	 * Fetch full telemetry from a child site and persist it in the DB.
+	 *
+	 * @param object $site Site row.
+	 * @return array|WP_Error
+	 */
+	public static function sync_site( $site ) {
+		$data = self::request( $site, 'GET', '/status', array(), 35 );
+		if ( is_wp_error( $data ) ) {
+			DW_WPM_DB::log_activity( $site->id, 'sync_failed', 'error', 'Sync failed: ' . $data->get_error_message() );
+			return $data;
+		}
+
+		$active_theme_name = '';
+		if ( isset( $data['active_theme']['name'] ) ) {
+			$active_theme_name = (string) $data['active_theme']['name'];
+			if ( ! empty( $data['active_theme']['version'] ) ) {
+				$active_theme_name .= ' ' . $data['active_theme']['version'];
+			}
+		}
+
+		$health_critical = isset( $data['site_health']['critical'] ) ? (int) $data['site_health']['critical'] : 0;
+
+		DW_WPM_DB::update_site_fields(
+			$site->id,
+			array(
+				'wp_version'           => isset( $data['wp_version'] ) ? sanitize_text_field( $data['wp_version'] ) : '',
+				'wp_update_available'  => ! empty( $data['wp_update_available'] ) ? 1 : 0,
+				'wp_latest_version'    => isset( $data['wp_latest_version'] ) ? sanitize_text_field( $data['wp_latest_version'] ) : '',
+				'php_version'          => isset( $data['php_version'] ) ? sanitize_text_field( $data['php_version'] ) : '',
+				'mysql_version'        => isset( $data['mysql_version'] ) ? sanitize_text_field( $data['mysql_version'] ) : '',
+				'active_theme'         => sanitize_text_field( $active_theme_name ),
+				'theme_updates_count'  => isset( $data['themes_update_count'] ) ? (int) $data['themes_update_count'] : 0,
+				'plugin_updates_count' => isset( $data['plugins_update_count'] ) ? (int) $data['plugins_update_count'] : 0,
+				'plugins_total'        => isset( $data['plugins_total'] ) ? (int) $data['plugins_total'] : 0,
+				'plugins_active'       => isset( $data['plugins_active'] ) ? (int) $data['plugins_active'] : 0,
+				'wp_debug'             => ! empty( $data['wp_debug'] ) ? 1 : 0,
+				'blog_public'          => isset( $data['blog_public'] ) ? ( $data['blog_public'] ? 1 : 0 ) : 1,
+				'health_critical'      => $health_critical,
+				'status_payload'       => wp_json_encode( $data ),
+				'last_sync_at'         => current_time( 'mysql', true ),
+			)
+		);
+
+		DW_WPM_DB::log_activity(
+			$site->id,
+			'sync_ok',
+			'info',
+			sprintf(
+				'Synced telemetry (WP %s, PHP %s, %d plugin updates).',
+				isset( $data['wp_version'] ) ? $data['wp_version'] : '?',
+				isset( $data['php_version'] ) ? $data['php_version'] : '?',
+				isset( $data['plugins_update_count'] ) ? (int) $data['plugins_update_count'] : 0
+			)
+		);
+
+		return $data;
+	}
+
+	/**
+	 * Send a remote plugin update command, then run a post-update health check and re-sync.
+	 *
+	 * @param object $site        Site row.
+	 * @param string $plugin_file Plugin basename (e.g. akismet/akismet.php).
+	 * @return array|WP_Error
+	 */
+	public static function update_plugin( $site, $plugin_file ) {
+		$result = self::request(
+			$site,
+			'POST',
+			'/update-plugin',
+			array( 'plugin' => $plugin_file ),
+			120
+		);
+
+		if ( is_wp_error( $result ) ) {
+			DW_WPM_DB::log_activity( $site->id, 'plugin_update_error', 'error', 'Update failed for ' . $plugin_file . ': ' . $result->get_error_message() );
+			return $result;
+		}
+
+		// Post-update homepage sanity check to verify no HTTP 500 / fatal error occurred.
+		$sanity_response = wp_remote_get(
+			$site->url,
+			array(
+				'timeout'     => 15,
+				'redirection' => 3,
+				'user-agent'  => 'DW-WP-Monitor/' . DW_WPM_VERSION,
+			)
+		);
+
+		$sanity_ok   = false;
+		$sanity_code = 0;
+		if ( ! is_wp_error( $sanity_response ) ) {
+			$sanity_code = (int) wp_remote_retrieve_response_code( $sanity_response );
+			$sanity_ok   = ( $sanity_code >= 200 && $sanity_code < 400 );
+		}
+
+		$result['post_update_http_code'] = $sanity_code;
+		$result['post_update_healthy']   = $sanity_ok;
+
+		if ( ! empty( $result['success'] ) ) {
+			$msg = sprintf(
+				'Updated plugin %s (%s -> %s). Post-update HTTP: %d.',
+				$plugin_file,
+				isset( $result['old_version'] ) ? $result['old_version'] : '?',
+				isset( $result['new_version'] ) ? $result['new_version'] : '?',
+				$sanity_code
+			);
+			DW_WPM_DB::log_activity( $site->id, 'plugin_updated', $sanity_ok ? 'info' : 'warning', $msg );
+
+			// Refresh stored site telemetry so update counts reflect the new state.
+			self::sync_site( $site );
+		} else {
+			$err = isset( $result['error'] ) ? $result['error'] : 'Unknown error';
+			DW_WPM_DB::log_activity( $site->id, 'plugin_update_error', 'error', 'Update failed for ' . $plugin_file . ': ' . $err );
+		}
+
+		return $result;
+	}
+}

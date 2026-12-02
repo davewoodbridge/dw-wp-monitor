@@ -1,0 +1,337 @@
+<?php
+/**
+ * REST API endpoints for DW WP Monitor Agent.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class DW_WPM_Agent_REST_Controller {
+
+	const REST_NAMESPACE = 'dw-wpm-agent/v1';
+
+	/**
+	 * Register REST routes.
+	 */
+	public function register_routes() {
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/ping',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'handle_ping' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/status',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'handle_status' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/update-plugin',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_update_plugin' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+				'args'                => array(
+					'plugin' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Handle /ping connection check.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function handle_ping() {
+		return new WP_REST_Response(
+			array(
+				'ok'            => true,
+				'site_name'     => get_bloginfo( 'name' ),
+				'site_url'      => home_url( '/' ),
+				'wp_version'    => get_bloginfo( 'version' ),
+				'agent_version' => DW_WPM_AGENT_VERSION,
+				'timestamp'     => gmdate( 'c' ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Handle /status full WordPress telemetry request.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_status( WP_REST_Request $request ) {
+		global $wpdb;
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		if ( ! function_exists( 'get_core_updates' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/update.php';
+		}
+		if ( ! function_exists( 'wp_get_themes' ) ) {
+			require_once ABSPATH . 'wp-includes/theme.php';
+		}
+
+		// Force refresh of update transients when requested (default true on sync).
+		$force_refresh = ( '0' !== (string) $request->get_param( 'refresh' ) );
+		if ( $force_refresh ) {
+			wp_version_check( array(), true );
+			wp_update_plugins();
+			wp_update_themes();
+		}
+
+		// Core version & update check.
+		$wp_version          = get_bloginfo( 'version' );
+		$wp_update_available = false;
+		$wp_latest_version   = $wp_version;
+		$core_updates        = get_core_updates();
+		if ( ! empty( $core_updates ) && is_array( $core_updates ) ) {
+			foreach ( $core_updates as $update ) {
+				if ( isset( $update->response ) && 'upgrade' === $update->response ) {
+					$wp_update_available = true;
+					$wp_latest_version   = isset( $update->current ) ? (string) $update->current : $wp_version;
+					break;
+				}
+			}
+		}
+
+		// Plugins list & updates.
+		$all_plugins      = get_plugins();
+		$active_plugins   = (array) get_option( 'active_plugins', array() );
+		$auto_updates     = (array) get_site_option( 'auto_update_plugins', array() );
+		$plugin_updates   = get_site_transient( 'update_plugins' );
+		$plugins_response = array();
+		$plugin_upd_count = 0;
+
+		foreach ( $all_plugins as $plugin_file => $plugin_data ) {
+			$has_update  = isset( $plugin_updates->response[ $plugin_file ] );
+			$new_version = $has_update && isset( $plugin_updates->response[ $plugin_file ]->new_version )
+				? (string) $plugin_updates->response[ $plugin_file ]->new_version
+				: '';
+
+			if ( $has_update ) {
+				++$plugin_upd_count;
+			}
+
+			$plugins_response[] = array(
+				'file'             => $plugin_file,
+				'name'             => isset( $plugin_data['Name'] ) ? wp_strip_all_tags( $plugin_data['Name'] ) : $plugin_file,
+				'version'          => isset( $plugin_data['Version'] ) ? (string) $plugin_data['Version'] : '',
+				'active'           => in_array( $plugin_file, $active_plugins, true ) || ( is_multisite() && is_plugin_active_for_network( $plugin_file ) ),
+				'update_available' => $has_update,
+				'new_version'      => $new_version,
+				'auto_update'      => in_array( $plugin_file, $auto_updates, true ),
+			);
+		}
+
+		// Themes & theme updates (read-only indicators).
+		$current_theme   = wp_get_theme();
+		$theme_updates   = get_site_transient( 'update_themes' );
+		$themes_updates  = array();
+		$theme_upd_count = 0;
+
+		if ( ! empty( $theme_updates->response ) && is_array( $theme_updates->response ) ) {
+			foreach ( $theme_updates->response as $stylesheet => $t_update ) {
+				++$theme_upd_count;
+				$theme_obj        = wp_get_theme( $stylesheet );
+				$themes_updates[] = array(
+					'stylesheet'  => $stylesheet,
+					'name'        => $theme_obj->exists() ? $theme_obj->get( 'Name' ) : $stylesheet,
+					'version'     => $theme_obj->exists() ? $theme_obj->get( 'Version' ) : '',
+					'new_version' => isset( $t_update['new_version'] ) ? (string) $t_update['new_version'] : '',
+				);
+			}
+		}
+
+		$active_stylesheet = $current_theme->get_stylesheet();
+		$active_theme_info = array(
+			'name'             => $current_theme->get( 'Name' ),
+			'version'          => $current_theme->get( 'Version' ),
+			'stylesheet'       => $active_stylesheet,
+			'parent'           => $current_theme->parent() ? $current_theme->parent()->get( 'Name' ) : '',
+			'update_available' => isset( $theme_updates->response[ $active_stylesheet ] ),
+			'new_version'      => isset( $theme_updates->response[ $active_stylesheet ]['new_version'] )
+				? (string) $theme_updates->response[ $active_stylesheet ]['new_version']
+				: '',
+		);
+
+		// Site Health cached counts.
+		$health_raw  = get_transient( 'health-check-site-status-result' );
+		$site_health = array(
+			'good'        => 0,
+			'recommended' => 0,
+			'critical'    => 0,
+		);
+		if ( is_string( $health_raw ) ) {
+			$decoded = json_decode( $health_raw, true );
+			if ( is_array( $decoded ) ) {
+				$site_health['good']        = isset( $decoded['good'] ) ? (int) $decoded['good'] : 0;
+				$site_health['recommended'] = isset( $decoded['recommended'] ) ? (int) $decoded['recommended'] : 0;
+				$site_health['critical']    = isset( $decoded['critical'] ) ? (int) $decoded['critical'] : 0;
+			}
+		}
+
+		// Admin user count.
+		$user_counts      = count_users();
+		$admin_user_count = isset( $user_counts['avail_roles']['administrator'] ) ? (int) $user_counts['avail_roles']['administrator'] : 0;
+
+		$payload = array(
+			'site_name'            => get_bloginfo( 'name' ),
+			'site_url'             => site_url( '/' ),
+			'home_url'             => home_url( '/' ),
+			'admin_email'          => get_option( 'admin_email' ),
+			'wp_version'           => $wp_version,
+			'wp_update_available'  => $wp_update_available,
+			'wp_latest_version'    => $wp_latest_version,
+			'php_version'          => PHP_VERSION,
+			'mysql_version'        => method_exists( $wpdb, 'db_version' ) ? (string) $wpdb->db_version() : '',
+			'server_software'      => isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
+			'memory_limit'         => defined( 'WP_MEMORY_LIMIT' ) ? WP_MEMORY_LIMIT : ini_get( 'memory_limit' ),
+			'max_execution_time'   => (int) ini_get( 'max_execution_time' ),
+			'is_ssl'               => is_ssl(),
+			'wp_debug'             => defined( 'WP_DEBUG' ) && WP_DEBUG,
+			'blog_public'          => (bool) get_option( 'blog_public', 1 ),
+			'multisite'            => is_multisite(),
+			'timezone'             => wp_timezone_string(),
+			'admin_user_count'     => $admin_user_count,
+			'active_theme'         => $active_theme_info,
+			'themes_update_count'  => $theme_upd_count,
+			'themes_updates'       => $themes_updates,
+			'plugins'              => $plugins_response,
+			'plugins_total'        => count( $plugins_response ),
+			'plugins_active'       => count( $active_plugins ),
+			'plugins_update_count' => $plugin_upd_count,
+			'site_health'          => $site_health,
+			'agent_version'        => DW_WPM_AGENT_VERSION,
+			'timestamp'            => gmdate( 'c' ),
+		);
+
+		return new WP_REST_Response( $payload, 200 );
+	}
+
+	/**
+	 * Handle /update-plugin remote plugin update request.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_update_plugin( WP_REST_Request $request ) {
+		$plugin_file = (string) $request->get_param( 'plugin' );
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		if ( ! function_exists( 'request_filesystem_credentials' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		if ( ! class_exists( 'Plugin_Upgrader' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		}
+		if ( ! function_exists( 'wp_update_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/update.php';
+		}
+
+		$all_plugins = get_plugins();
+		if ( ! isset( $all_plugins[ $plugin_file ] ) ) {
+			return new WP_Error(
+				'dw_wpm_plugin_not_found',
+				__( 'The specified plugin is not installed on this site.', 'dw-wp-monitor-agent' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$old_version = isset( $all_plugins[ $plugin_file ]['Version'] ) ? (string) $all_plugins[ $plugin_file ]['Version'] : '';
+		$was_active  = is_plugin_active( $plugin_file );
+
+		// Refresh update transient so the upgrader has fresh download package URLs.
+		wp_update_plugins();
+
+		$skin     = new DW_WPM_Agent_Upgrader_Skin();
+		$upgrader = new Plugin_Upgrader( $skin );
+
+		// Allow extra time for downloads/extractions.
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 180 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
+		$result = $upgrader->upgrade( $plugin_file );
+
+		// Clear plugin cache and re-read installed version.
+		wp_clean_plugins_cache( true );
+		$updated_plugins = get_plugins();
+		$new_version     = isset( $updated_plugins[ $plugin_file ]['Version'] )
+			? (string) $updated_plugins[ $plugin_file ]['Version']
+			: $old_version;
+
+		// Ensure plugin remains active if it was active before the update.
+		if ( $was_active && ! is_plugin_active( $plugin_file ) && ! is_wp_error( $result ) && false !== $result ) {
+			activate_plugin( $plugin_file, '', false, true );
+		}
+
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'plugin'      => $plugin_file,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $result->get_error_message(),
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		if ( false === $result || ! empty( $skin->errors ) ) {
+			$err = ! empty( $skin->errors )
+				? implode( '; ', $skin->errors )
+				: __( 'Plugin update failed (filesystem permissions or package unavailable).', 'dw-wp-monitor-agent' );
+
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'plugin'      => $plugin_file,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $err,
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		// Refresh update transient after successful update.
+		wp_update_plugins();
+
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
+				'plugin'      => $plugin_file,
+				'old_version' => $old_version,
+				'new_version' => $new_version,
+				'messages'    => $skin->messages,
+				'error'       => '',
+			),
+			200
+		);
+	}
+}

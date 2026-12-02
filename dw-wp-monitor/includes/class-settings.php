@@ -1,0 +1,152 @@
+<?php
+/**
+ * Settings management for DW WP Monitor.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class DW_WPM_Settings {
+
+	const OPTION_KEY = 'dw_wpm_settings';
+
+	/**
+	 * Return default plugin settings.
+	 *
+	 * @return array
+	 */
+	public static function defaults() {
+		return array(
+			'uptime_enabled'            => true,
+			'uptime_interval'           => 5, // minutes: 1, 3, 5, 10, 15, 30.
+			'uptime_timeout'            => 15, // seconds.
+			'uptime_retry_delay'        => 10, // seconds before immediate retry.
+			'uptime_fail_threshold'     => 2, // consecutive failures before marking down & alerting.
+			'sync_interval'             => 6, // hours: 1, 6, 12, 24.
+			'pagespeed_enabled'         => true,
+			'pagespeed_api_key'         => '',
+			'pagespeed_strategy'        => 'mobile', // mobile, both, desktop.
+			'pagespeed_drop_threshold'  => 15, // points drop from previous run.
+			'pagespeed_min_score'       => 60, // floor score alert.
+			'pagespeed_day'             => 'monday',
+			'alerts_email_enabled'      => true,
+			'alerts_email_to'           => get_option( 'admin_email', '' ),
+			'alerts_on_downtime'        => true,
+			'alerts_on_recovery'        => true,
+			'alerts_on_pagespeed_drop'  => true,
+			'alerts_on_pagespeed_fail'  => true,
+			'log_retention_days'        => 60,
+		);
+	}
+
+	/**
+	 * Ensure default option exists on activation.
+	 */
+	public static function ensure_defaults() {
+		if ( false === get_option( self::OPTION_KEY, false ) ) {
+			update_option( self::OPTION_KEY, self::defaults(), false );
+		}
+	}
+
+	/**
+	 * Get all settings merged with defaults.
+	 *
+	 * @return array
+	 */
+	public static function get_all() {
+		$saved = get_option( self::OPTION_KEY, array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+		return wp_parse_args( $saved, self::defaults() );
+	}
+
+	/**
+	 * Get a single setting value.
+	 *
+	 * @param string $key     Setting key.
+	 * @param mixed  $default Optional fallback.
+	 * @return mixed
+	 */
+	public static function get( $key, $default = null ) {
+		$all = self::get_all();
+		if ( array_key_exists( $key, $all ) ) {
+			return $all[ $key ];
+		}
+		return $default;
+	}
+
+	/**
+	 * Sanitize and save settings.
+	 *
+	 * @param array $raw Raw POST data.
+	 * @return array Sanitized settings.
+	 */
+	public static function save( $raw ) {
+		$defaults = self::defaults();
+
+		$allowed_uptime_intervals = array( 1, 3, 5, 10, 15, 30 );
+		$uptime_interval          = isset( $raw['uptime_interval'] ) ? (int) $raw['uptime_interval'] : $defaults['uptime_interval'];
+		if ( ! in_array( $uptime_interval, $allowed_uptime_intervals, true ) ) {
+			$uptime_interval = 5;
+		}
+
+		$allowed_sync_intervals = array( 1, 6, 12, 24 );
+		$sync_interval          = isset( $raw['sync_interval'] ) ? (int) $raw['sync_interval'] : $defaults['sync_interval'];
+		if ( ! in_array( $sync_interval, $allowed_sync_intervals, true ) ) {
+			$sync_interval = 6;
+		}
+
+		$allowed_strategies = array( 'mobile', 'both', 'desktop' );
+		$strategy           = isset( $raw['pagespeed_strategy'] ) ? sanitize_key( $raw['pagespeed_strategy'] ) : 'mobile';
+		if ( ! in_array( $strategy, $allowed_strategies, true ) ) {
+			$strategy = 'mobile';
+		}
+
+		$allowed_days = array( 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday' );
+		$ps_day       = isset( $raw['pagespeed_day'] ) ? sanitize_key( $raw['pagespeed_day'] ) : 'monday';
+		if ( ! in_array( $ps_day, $allowed_days, true ) ) {
+			$ps_day = 'monday';
+		}
+
+		// Sanitize comma-separated email list.
+		$emails_raw = isset( $raw['alerts_email_to'] ) ? (string) $raw['alerts_email_to'] : '';
+		$emails     = array();
+		foreach ( explode( ',', $emails_raw ) as $email ) {
+			$clean = sanitize_email( trim( $email ) );
+			if ( is_email( $clean ) ) {
+				$emails[] = $clean;
+			}
+		}
+
+		$clean = array(
+			'uptime_enabled'            => ! empty( $raw['uptime_enabled'] ),
+			'uptime_interval'           => $uptime_interval,
+			'uptime_timeout'            => max( 5, min( 45, isset( $raw['uptime_timeout'] ) ? (int) $raw['uptime_timeout'] : 15 ) ),
+			'uptime_retry_delay'        => max( 0, min( 30, isset( $raw['uptime_retry_delay'] ) ? (int) $raw['uptime_retry_delay'] : 10 ) ),
+			'uptime_fail_threshold'     => max( 1, min( 5, isset( $raw['uptime_fail_threshold'] ) ? (int) $raw['uptime_fail_threshold'] : 2 ) ),
+			'sync_interval'             => $sync_interval,
+			'pagespeed_enabled'         => ! empty( $raw['pagespeed_enabled'] ),
+			'pagespeed_api_key'         => isset( $raw['pagespeed_api_key'] ) ? sanitize_text_field( trim( $raw['pagespeed_api_key'] ) ) : '',
+			'pagespeed_strategy'        => $strategy,
+			'pagespeed_drop_threshold'  => max( 5, min( 50, isset( $raw['pagespeed_drop_threshold'] ) ? (int) $raw['pagespeed_drop_threshold'] : 15 ) ),
+			'pagespeed_min_score'       => max( 10, min( 95, isset( $raw['pagespeed_min_score'] ) ? (int) $raw['pagespeed_min_score'] : 60 ) ),
+			'pagespeed_day'             => $ps_day,
+			'alerts_email_enabled'      => ! empty( $raw['alerts_email_enabled'] ),
+			'alerts_email_to'           => implode( ', ', $emails ),
+			'alerts_on_downtime'        => ! empty( $raw['alerts_on_downtime'] ),
+			'alerts_on_recovery'        => ! empty( $raw['alerts_on_recovery'] ),
+			'alerts_on_pagespeed_drop'  => ! empty( $raw['alerts_on_pagespeed_drop'] ),
+			'alerts_on_pagespeed_fail'  => ! empty( $raw['alerts_on_pagespeed_fail'] ),
+			'log_retention_days'        => max( 7, min( 365, isset( $raw['log_retention_days'] ) ? (int) $raw['log_retention_days'] : 60 ) ),
+		);
+
+		update_option( self::OPTION_KEY, $clean, false );
+
+		// Reschedule cron jobs to reflect updated intervals.
+		DW_WPM_Cron::reschedule_all();
+
+		return $clean;
+	}
+}
