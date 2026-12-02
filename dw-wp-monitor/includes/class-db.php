@@ -83,6 +83,9 @@ class DW_WPM_DB {
 			ps_status VARCHAR(20) NOT NULL DEFAULT 'pending',
 			ps_last_error TEXT NULL,
 			ps_flagged TINYINT(1) NOT NULL DEFAULT 0,
+			report_enabled TINYINT(1) NOT NULL DEFAULT 0,
+			report_emails TEXT NULL,
+			report_last_sent_at DATETIME NULL,
 			is_active TINYINT(1) NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -276,13 +279,26 @@ class DW_WPM_DB {
 		$url = isset( $data['url'] ) ? esc_url_raw( trim( $data['url'] ) ) : '';
 		$url = untrailingslashit( $url );
 
+		// Sanitize comma-separated client report emails.
+		$report_emails_clean = array();
+		if ( ! empty( $data['report_emails'] ) ) {
+			foreach ( explode( ',', (string) $data['report_emails'] ) as $em ) {
+				$clean_em = sanitize_email( trim( $em ) );
+				if ( is_email( $clean_em ) ) {
+					$report_emails_clean[] = $clean_em;
+				}
+			}
+		}
+
 		$fields = array(
-			'group_id'   => isset( $data['group_id'] ) ? (int) $data['group_id'] : 0,
-			'name'       => isset( $data['name'] ) ? sanitize_text_field( $data['name'] ) : '',
-			'url'        => $url,
-			'notes'      => isset( $data['notes'] ) ? sanitize_textarea_field( $data['notes'] ) : '',
-			'is_active'  => ! empty( $data['is_active'] ) ? 1 : 0,
-			'updated_at' => current_time( 'mysql', true ),
+			'group_id'       => isset( $data['group_id'] ) ? (int) $data['group_id'] : 0,
+			'name'           => isset( $data['name'] ) ? sanitize_text_field( $data['name'] ) : '',
+			'url'            => $url,
+			'notes'          => isset( $data['notes'] ) ? sanitize_textarea_field( $data['notes'] ) : '',
+			'report_enabled' => ! empty( $data['report_enabled'] ) ? 1 : 0,
+			'report_emails'  => implode( ', ', $report_emails_clean ),
+			'is_active'      => ! empty( $data['is_active'] ) ? 1 : 0,
+			'updated_at'     => current_time( 'mysql', true ),
 		);
 
 		if ( ! empty( $data['api_key'] ) ) {
@@ -505,6 +521,116 @@ class DW_WPM_DB {
 		$table = self::table( 'sites' );
 		return (int) $wpdb->get_var(
 			"SELECT COUNT(*) FROM {$table} WHERE is_active = 1 AND (status = 'down' OR ps_flagged = 1)" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+	}
+
+	/**
+	 * Uptime summary metrics for a site over a UTC date range.
+	 *
+	 * @param int    $site_id   Site ID.
+	 * @param string $start_utc Start MySQL DATETIME (UTC).
+	 * @param string $end_utc   End MySQL DATETIME (UTC).
+	 * @return array
+	 */
+	public static function get_uptime_summary_range( $site_id, $start_utc, $end_utc ) {
+		global $wpdb;
+		$table = self::table( 'uptime_logs' );
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS total,
+				        SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) AS up_count,
+				        SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END) AS down_count,
+				        AVG(CASE WHEN status = 'up' AND response_ms > 0 THEN response_ms ELSE NULL END) AS avg_ms
+				 FROM {$table}
+				 WHERE site_id = %d AND checked_at >= %s AND checked_at <= %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				(int) $site_id,
+				$start_utc,
+				$end_utc
+			)
+		);
+
+		$total = $row ? (int) $row->total : 0;
+		$up    = $row ? (int) $row->up_count : 0;
+		$down  = $row ? (int) $row->down_count : 0;
+		$avg   = ( $row && null !== $row->avg_ms ) ? (int) round( (float) $row->avg_ms ) : 0;
+
+		return array(
+			'total'      => $total,
+			'up_count'   => $up,
+			'down_count' => $down,
+			'uptime_pct' => $total > 0 ? round( ( $up / $total ) * 100, 2 ) : null,
+			'avg_ms'     => $avg,
+		);
+	}
+
+	/**
+	 * Latest successful PageSpeed scan per strategy within a UTC date range (falls back to latest overall).
+	 *
+	 * @param int    $site_id   Site ID.
+	 * @param string $start_utc Start MySQL DATETIME (UTC).
+	 * @param string $end_utc   End MySQL DATETIME (UTC).
+	 * @return array
+	 */
+	public static function get_pagespeed_summary_range( $site_id, $start_utc, $end_utc ) {
+		global $wpdb;
+		$table  = self::table( 'pagespeed_logs' );
+		$result = array();
+
+		foreach ( array( 'mobile', 'desktop' ) as $strategy ) {
+			$row = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT * FROM {$table}
+					 WHERE site_id = %d AND strategy = %s AND status = 'ok' AND checked_at >= %s AND checked_at <= %s
+					 ORDER BY checked_at DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					(int) $site_id,
+					$strategy,
+					$start_utc,
+					$end_utc
+				)
+			);
+
+			if ( ! $row ) {
+				$row = $wpdb->get_row(
+					$wpdb->prepare(
+						"SELECT * FROM {$table}
+						 WHERE site_id = %d AND strategy = %s AND status = 'ok'
+						 ORDER BY checked_at DESC LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						(int) $site_id,
+						$strategy
+					)
+				);
+			}
+
+			if ( $row ) {
+				$result[ $strategy ] = $row;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Fetch activity logs for a site within a UTC date range.
+	 *
+	 * @param int    $site_id   Site ID.
+	 * @param string $start_utc Start MySQL DATETIME (UTC).
+	 * @param string $end_utc   End MySQL DATETIME (UTC).
+	 * @return array
+	 */
+	public static function get_activity_logs_range( $site_id, $start_utc, $end_utc ) {
+		global $wpdb;
+		$table = self::table( 'activity_logs' );
+
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT * FROM {$table}
+				 WHERE site_id = %d AND created_at >= %s AND created_at <= %s
+				 ORDER BY created_at DESC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				(int) $site_id,
+				$start_utc,
+				$end_utc
+			)
 		);
 	}
 }

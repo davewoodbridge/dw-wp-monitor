@@ -31,6 +31,7 @@ $hooks = array(
 	'dw_wpm_cron_pagespeed_weekly',
 	'dw_wpm_cron_pagespeed_worker',
 	'dw_wpm_cron_prune',
+	'dw_wpm_cron_monthly_reports',
 );
 foreach ( $hooks as $hook ) {
 	wp_clear_scheduled_hook( $hook );

@@ -71,6 +71,17 @@ $notice = isset( $_GET['notice'] ) ? sanitize_key( $_GET['notice'] ) : ''; // ph
 						<td><textarea id="dw-site-notes" name="notes" rows="2" class="regular-text"><?php echo $edit_site ? esc_textarea( $edit_site->notes ) : ''; ?></textarea></td>
 					</tr>
 					<tr>
+						<th scope="row"><?php esc_html_e( 'Monthly Client Report', 'dw-wp-monitor' ); ?></th>
+						<td>
+							<label style="display:block;margin-bottom:6px;">
+								<input type="checkbox" name="report_enabled" value="1" <?php checked( $edit_site && ! empty( $edit_site->report_enabled ) ? 1 : 0, 1 ); ?> />
+								<?php esc_html_e( 'Email a branded 1-page PDF summary report monthly', 'dw-wp-monitor' ); ?>
+							</label>
+							<input type="text" id="dw-site-report-emails" name="report_emails" class="regular-text" value="<?php echo $edit_site && ! empty( $edit_site->report_emails ) ? esc_attr( $edit_site->report_emails ) : ''; ?>" placeholder="client@example.com, team@example.com" />
+							<p class="description"><?php esc_html_e( 'Recipient email(s) for the monthly PDF care report (comma-separated).', 'dw-wp-monitor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e( 'Monitoring Active', 'dw-wp-monitor' ); ?></th>
 						<td>
 							<label>
@@ -148,6 +159,7 @@ $notice = isset( $_GET['notice'] ) ? sanitize_key( $_GET['notice'] ) : ''; // ph
 						<th><?php esc_html_e( 'Name', 'dw-wp-monitor' ); ?></th>
 						<th><?php esc_html_e( 'Group', 'dw-wp-monitor' ); ?></th>
 						<th><?php esc_html_e( 'URL', 'dw-wp-monitor' ); ?></th>
+						<th><?php esc_html_e( 'Monthly Report', 'dw-wp-monitor' ); ?></th>
 						<th><?php esc_html_e( 'Active', 'dw-wp-monitor' ); ?></th>
 						<th class="dw-col-actions"><?php esc_html_e( 'Actions', 'dw-wp-monitor' ); ?></th>
 					</tr>
@@ -166,6 +178,13 @@ $notice = isset( $_GET['notice'] ) ? sanitize_key( $_GET['notice'] ) : ''; // ph
 								<?php endif; ?>
 							</td>
 							<td><code><?php echo esc_html( $s->url ); ?></code></td>
+							<td>
+								<?php if ( ! empty( $s->report_enabled ) ) : ?>
+									<span class="dw-badge dw-badge-green" title="<?php echo esc_attr( $s->report_emails ); ?>"><?php esc_html_e( 'PDF Enabled', 'dw-wp-monitor' ); ?></span>
+								<?php else : ?>
+									<span class="dw-muted"><?php esc_html_e( 'Off', 'dw-wp-monitor' ); ?></span>
+								<?php endif; ?>
+							</td>
 							<td><?php echo (int) $s->is_active === 1 ? '<span class="dw-badge dw-badge-green">Active</span>' : '<span class="dw-badge dw-badge-muted">Paused</span>'; ?></td>
 							<td class="dw-col-actions">
 								<button type="button" class="button button-small dw-action-test" data-site-id="<?php echo (int) $s->id; ?>"><?php esc_html_e( 'Test Connection', 'dw-wp-monitor' ); ?></button>

@@ -196,6 +196,34 @@
 			return;
 		}
 
+		// Send Monthly Client PDF Report now
+		btn = e.target.closest('.dw-action-send-report');
+		if (btn) {
+			var period = btn.dataset.period || 'last_month';
+			var periodText = period === 'current_month' ? 'this month (MTD)' : 'last month';
+			if (!window.confirm('Email the 1-page PDF report for ' + periodText + ' to the configured client recipient(s) now?')) {
+				return;
+			}
+			setBtnBusy(btn, 'Sending PDF...');
+			ajaxPost('dw_wpm_send_report', {
+				site_id: btn.dataset.siteId,
+				period: period
+			})
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Done', res.success ? 'success' : 'error');
+					if (res.success) {
+						setTimeout(function () { window.location.reload(); }, 1100);
+					} else {
+						resetBtn(btn);
+					}
+				})
+				.catch(function () {
+					showToast('Failed to send monthly report.', 'error');
+					resetBtn(btn);
+				});
+			return;
+		}
+
 		// Update single theme
 		btn = e.target.closest('.dw-action-update-theme');
 		if (btn) {

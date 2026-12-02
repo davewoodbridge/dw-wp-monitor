@@ -71,6 +71,17 @@ foreach ( $themes as $t ) {
 			</p>
 		</div>
 		<div class="dw-wpm-header-actions">
+			<?php
+			$pdf_last_url = wp_nonce_url(
+				admin_url( 'admin-post.php?action=dw_wpm_download_report&site_id=' . (int) $site->id . '&period=last_month' ),
+				'dw_wpm_download_report_' . (int) $site->id
+			);
+			$pdf_mtd_url  = wp_nonce_url(
+				admin_url( 'admin-post.php?action=dw_wpm_download_report&site_id=' . (int) $site->id . '&period=current_month' ),
+				'dw_wpm_download_report_' . (int) $site->id
+			);
+			?>
+			<a href="<?php echo esc_url( $pdf_mtd_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary"><?php esc_html_e( 'Preview PDF Report', 'dw-wp-monitor' ); ?></a>
 			<button type="button" class="button button-secondary dw-action-ping" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Ping Now', 'dw-wp-monitor' ); ?></button>
 			<button type="button" class="button button-secondary dw-action-sync" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Sync Telemetry', 'dw-wp-monitor' ); ?></button>
 			<button type="button" class="button button-primary dw-action-pagespeed" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Run PageSpeed Now', 'dw-wp-monitor' ); ?></button>
@@ -146,6 +157,28 @@ foreach ( $themes as $t ) {
 	</div>
 
 	<!-- Environment & Health Indicators -->
+	<div class="dw-wpm-card">
+		<div class="dw-card-header">
+			<h2><?php esc_html_e( 'Monthly Client Report (1-Page PDF)', 'dw-wp-monitor' ); ?></h2>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;">
+				<a href="<?php echo esc_url( $pdf_last_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary"><?php esc_html_e( 'Preview Last Month PDF', 'dw-wp-monitor' ); ?></a>
+				<a href="<?php echo esc_url( $pdf_mtd_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary"><?php esc_html_e( 'Preview This Month (MTD)', 'dw-wp-monitor' ); ?></a>
+				<?php if ( ! empty( $site->report_emails ) ) : ?>
+					<button type="button" class="button button-primary dw-action-send-report" data-site-id="<?php echo (int) $site->id; ?>" data-period="current_month"><?php esc_html_e( 'Email MTD Report Now', 'dw-wp-monitor' ); ?></button>
+					<button type="button" class="button button-secondary dw-action-send-report" data-site-id="<?php echo (int) $site->id; ?>" data-period="last_month"><?php esc_html_e( 'Email Last Month Now', 'dw-wp-monitor' ); ?></button>
+				<?php endif; ?>
+			</div>
+		</div>
+		<div class="dw-env-grid">
+			<div><strong><?php esc_html_e( 'Monthly Schedule:', 'dw-wp-monitor' ); ?></strong>
+				<?php echo ! empty( $site->report_enabled ) ? '<span class="dw-badge dw-badge-green">Enabled</span>' : '<span class="dw-badge dw-badge-muted">Disabled</span>'; ?>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=dw-wpm-sites&edit_site=' . (int) $site->id ) ); ?>" style="margin-left:6px;"><?php esc_html_e( 'Configure', 'dw-wp-monitor' ); ?></a>
+			</div>
+			<div><strong><?php esc_html_e( 'Recipients:', 'dw-wp-monitor' ); ?></strong> <?php echo ! empty( $site->report_emails ) ? esc_html( $site->report_emails ) : '<span class="dw-muted">Not set</span>'; ?></div>
+			<div><strong><?php esc_html_e( 'Last Sent:', 'dw-wp-monitor' ); ?></strong> <?php echo ! empty( $site->report_last_sent_at ) ? esc_html( $site->report_last_sent_at . ' UTC' ) : '<span class="dw-muted">Never</span>'; ?></div>
+		</div>
+	</div>
+
 	<?php if ( (int) $site->health_critical > 0 ) : ?>
 		<div class="dw-wpm-card dw-health-card" id="site-health">
 			<div class="dw-card-header">

@@ -20,6 +20,7 @@ class DW_WPM_Cron {
 		add_action( 'dw_wpm_cron_pagespeed_weekly', array( 'DW_WPM_PageSpeed', 'start_weekly_queue' ) );
 		add_action( 'dw_wpm_cron_pagespeed_worker', array( 'DW_WPM_PageSpeed', 'process_next_in_queue' ) );
 		add_action( 'dw_wpm_cron_prune', array( 'DW_WPM_DB', 'prune_logs' ) );
+		add_action( 'dw_wpm_cron_monthly_reports', array( 'DW_WPM_Monthly_Report', 'maybe_send_scheduled_reports' ) );
 	}
 
 	/**
@@ -110,6 +111,14 @@ class DW_WPM_Cron {
 		if ( ! wp_next_scheduled( 'dw_wpm_cron_prune' ) ) {
 			wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'dw_wpm_cron_prune' );
 		}
+
+		// 5. Daily check for scheduled monthly client PDF reports.
+		if ( DW_WPM_Settings::get( 'reports_enabled', true ) ) {
+			if ( ! wp_next_scheduled( 'dw_wpm_cron_monthly_reports' ) ) {
+				$next_morning = strtotime( 'tomorrow 12:00:00 UTC' );
+				wp_schedule_event( $next_morning ? $next_morning : ( time() + HOUR_IN_SECONDS ), 'daily', 'dw_wpm_cron_monthly_reports' );
+			}
+		}
 	}
 
 	/**
@@ -122,6 +131,7 @@ class DW_WPM_Cron {
 			'dw_wpm_cron_pagespeed_weekly',
 			'dw_wpm_cron_pagespeed_worker',
 			'dw_wpm_cron_prune',
+			'dw_wpm_cron_monthly_reports',
 		);
 		foreach ( $hooks as $hook ) {
 			wp_clear_scheduled_hook( $hook );

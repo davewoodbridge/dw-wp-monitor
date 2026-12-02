@@ -37,6 +37,12 @@ class DW_WPM_Settings {
 			'alerts_on_pagespeed_drop'  => true,
 			'alerts_on_pagespeed_fail'  => true,
 			'log_retention_days'        => 60,
+			'reports_enabled'           => true,
+			'reports_day_of_month'      => 1,
+			'reports_bcc_admin'         => true,
+			'reports_sender_name'       => 'Dave Woodbridge',
+			'reports_sender_website'    => 'davewoodbridge.com',
+			'reports_footer_note'       => 'Questions about this report or upcoming site improvements? Simply reply to this email.',
 		);
 	}
 
@@ -140,6 +146,12 @@ class DW_WPM_Settings {
 			'alerts_on_pagespeed_drop'  => ! empty( $raw['alerts_on_pagespeed_drop'] ),
 			'alerts_on_pagespeed_fail'  => ! empty( $raw['alerts_on_pagespeed_fail'] ),
 			'log_retention_days'        => max( 7, min( 365, isset( $raw['log_retention_days'] ) ? (int) $raw['log_retention_days'] : 60 ) ),
+			'reports_enabled'           => ! empty( $raw['reports_enabled'] ),
+			'reports_day_of_month'      => max( 1, min( 28, isset( $raw['reports_day_of_month'] ) ? (int) $raw['reports_day_of_month'] : 1 ) ),
+			'reports_bcc_admin'         => ! empty( $raw['reports_bcc_admin'] ),
+			'reports_sender_name'       => isset( $raw['reports_sender_name'] ) ? sanitize_text_field( $raw['reports_sender_name'] ) : $defaults['reports_sender_name'],
+			'reports_sender_website'    => isset( $raw['reports_sender_website'] ) ? sanitize_text_field( $raw['reports_sender_website'] ) : $defaults['reports_sender_website'],
+			'reports_footer_note'       => isset( $raw['reports_footer_note'] ) ? sanitize_text_field( $raw['reports_footer_note'] ) : $defaults['reports_footer_note'],
 		);
 
 		update_option( self::OPTION_KEY, $clean, false );

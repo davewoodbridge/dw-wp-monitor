@@ -24,6 +24,7 @@ class DW_WPM_Admin {
 		add_action( 'admin_post_dw_wpm_save_group', array( $this, 'handle_save_group' ) );
 		add_action( 'admin_post_dw_wpm_delete_group', array( $this, 'handle_delete_group' ) );
 		add_action( 'admin_post_dw_wpm_save_settings', array( $this, 'handle_save_settings' ) );
+		add_action( 'admin_post_dw_wpm_download_report', array( $this, 'handle_download_report' ) );
 
 		// AJAX handlers.
 		add_action( 'wp_ajax_dw_wpm_test_connection', array( $this, 'ajax_test_connection' ) );
@@ -34,6 +35,7 @@ class DW_WPM_Admin {
 		add_action( 'wp_ajax_dw_wpm_update_theme', array( $this, 'ajax_update_theme' ) );
 		add_action( 'wp_ajax_dw_wpm_dismiss_ps_flag', array( $this, 'ajax_dismiss_ps_flag' ) );
 		add_action( 'wp_ajax_dw_wpm_send_test_email', array( $this, 'ajax_send_test_email' ) );
+		add_action( 'wp_ajax_dw_wpm_send_report', array( $this, 'ajax_send_report' ) );
 	}
 
 	/**
@@ -236,12 +238,14 @@ class DW_WPM_Admin {
 
 		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
 		$data    = array(
-			'name'      => isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'url'       => isset( $_POST['url'] ) ? wp_unslash( $_POST['url'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'group_id'  => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
-			'api_key'   => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'notes'     => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'is_active' => ! empty( $_POST['is_active'] ),
+			'name'           => isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'url'            => isset( $_POST['url'] ) ? wp_unslash( $_POST['url'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'group_id'       => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
+			'api_key'        => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'notes'          => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'report_enabled' => ! empty( $_POST['report_enabled'] ),
+			'report_emails'  => isset( $_POST['report_emails'] ) ? wp_unslash( $_POST['report_emails'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'is_active'      => ! empty( $_POST['is_active'] ),
 		);
 
 		$saved_id = DW_WPM_DB::save_site( $data, $site_id );
@@ -354,6 +358,33 @@ class DW_WPM_Admin {
 				admin_url( 'admin.php' )
 			)
 		);
+		exit;
+	}
+
+	/**
+	 * Stream a site's 1-page monthly PDF report directly to the admin's browser.
+	 */
+	public function handle_download_report() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+
+		$site_id = isset( $_GET['site_id'] ) ? (int) $_GET['site_id'] : 0;
+		check_admin_referer( 'dw_wpm_download_report_' . $site_id );
+
+		$site = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_die( esc_html__( 'Site not found.', 'dw-wp-monitor' ) );
+		}
+
+		$period = ( isset( $_GET['period'] ) && 'current_month' === $_GET['period'] ) ? 'current_month' : 'last_month';
+		$built  = DW_WPM_Monthly_Report::build_pdf( $site, $period );
+
+		nocache_headers();
+		header( 'Content-Type: application/pdf' );
+		header( 'Content-Disposition: inline; filename="' . $built['filename'] . '"' );
+		header( 'Content-Length: ' . strlen( $built['binary'] ) );
+		echo $built['binary']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		exit;
 	}
 
@@ -584,5 +615,30 @@ class DW_WPM_Admin {
 			wp_send_json_success( array( 'message' => __( 'Test email sent! Check your inbox.', 'dw-wp-monitor' ) ) );
 		}
 		wp_send_json_error( array( 'message' => __( 'Failed to send test email. Check your recipient address and WordPress SMTP configuration.', 'dw-wp-monitor' ) ) );
+	}
+
+	/**
+	 * AJAX: Send a site's monthly PDF report immediately.
+	 */
+	public function ajax_send_report() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$period  = ( isset( $_POST['period'] ) && 'current_month' === $_POST['period'] ) ? 'current_month' : 'last_month';
+
+		$site = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Monthly_Report::send_report_for_site( $site, $period );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		wp_send_json_success(
+			array(
+				'message' => sprintf( 'Monthly PDF report emailed to %s.', $site->report_emails ),
+			)
+		);
 	}
 }

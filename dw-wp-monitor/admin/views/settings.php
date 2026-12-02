@@ -210,6 +210,50 @@ $next_pagespeed = wp_next_scheduled( 'dw_wpm_cron_pagespeed_weekly' );
 			</table>
 		</div>
 
+		<!-- Monthly Client Reports -->
+		<div class="dw-wpm-card">
+			<h2><?php esc_html_e( 'Monthly Client PDF Reports', 'dw-wp-monitor' ); ?></h2>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Enable Automatic Monthly Reports', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="reports_enabled" value="1" <?php checked( ! empty( $settings['reports_enabled'] ) ); ?> />
+							<?php esc_html_e( 'Automatically email the 1-page branded PDF summary each month for sites with reporting enabled', 'dw-wp-monitor' ); ?>
+						</label>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="reports_day_of_month"><?php esc_html_e( 'Send On Day of Month', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="number" id="reports_day_of_month" name="reports_day_of_month" min="1" max="28" value="<?php echo (int) $settings['reports_day_of_month']; ?>" class="small-text" />
+						<p class="description"><?php esc_html_e( 'Day of the month (1–28) to email the previous month\'s care report (default: 1st of each month).', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'BCC Yourself', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="reports_bcc_admin" value="1" <?php checked( ! empty( $settings['reports_bcc_admin'] ) ); ?> />
+							<?php esc_html_e( 'Send a BCC copy of every client report to your Recipient Email(s) above', 'dw-wp-monitor' ); ?>
+						</label>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="reports_sender_name"><?php esc_html_e( 'Report Brand Name', 'dw-wp-monitor' ); ?></label></th>
+					<td><input type="text" id="reports_sender_name" name="reports_sender_name" value="<?php echo esc_attr( $settings['reports_sender_name'] ); ?>" class="regular-text" /></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="reports_sender_website"><?php esc_html_e( 'Report Brand Website', 'dw-wp-monitor' ); ?></label></th>
+					<td><input type="text" id="reports_sender_website" name="reports_sender_website" value="<?php echo esc_attr( $settings['reports_sender_website'] ); ?>" class="regular-text" /></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="reports_footer_note"><?php esc_html_e( 'PDF & Email Footer Note', 'dw-wp-monitor' ); ?></label></th>
+					<td><input type="text" id="reports_footer_note" name="reports_footer_note" value="<?php echo esc_attr( $settings['reports_footer_note'] ); ?>" class="large-text" /></td>
+				</tr>
+			</table>
+		</div>
+
 		<!-- Data Retention -->
 		<div class="dw-wpm-card">
 			<h2><?php esc_html_e( 'Data Retention', 'dw-wp-monitor' ); ?></h2>
