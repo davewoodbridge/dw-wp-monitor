@@ -356,9 +356,26 @@ $ps_badge_class = static function ( $score ) {
 												<span class="dw-badge dw-badge-red" title="<?php esc_attr_e( 'Search engines discouraged', 'dw-wp-monitor' ); ?>">NOINDEX</span>
 											<?php endif; ?>
 											<?php if ( (int) $site->health_critical > 0 ) : ?>
-												<span class="dw-badge dw-badge-red" title="<?php esc_attr_e( 'Site Health critical issues', 'dw-wp-monitor' ); ?>">
+												<?php
+												$crit_tooltip = __( 'Site Health critical issue — click to inspect', 'dw-wp-monitor' );
+												if ( ! empty( $site->status_payload ) ) {
+													$site_payload = json_decode( $site->status_payload, true );
+													if ( ! empty( $site_payload['site_health']['critical_issues'] ) && is_array( $site_payload['site_health']['critical_issues'] ) ) {
+														$labels = array();
+														foreach ( $site_payload['site_health']['critical_issues'] as $ci ) {
+															if ( ! empty( $ci['label'] ) ) {
+																$labels[] = '• ' . $ci['label'];
+															}
+														}
+														if ( ! empty( $labels ) ) {
+															$crit_tooltip = "Site Health Critical:\n" . implode( "\n", $labels );
+														}
+													}
+												}
+												?>
+												<a href="<?php echo esc_url( $detail_url . '#site-health' ); ?>" class="dw-badge dw-badge-red dw-badge-link" title="<?php echo esc_attr( $crit_tooltip ); ?>">
 													<?php echo (int) $site->health_critical; ?> Crit
-												</span>
+												</a>
 											<?php endif; ?>
 										</div>
 									</td>

@@ -174,12 +174,13 @@ class DW_WPM_Agent_REST_Controller {
 				: '',
 		);
 
-		// Site Health cached counts.
+		// Site Health cached counts + details for critical issues.
 		$health_raw  = get_transient( 'health-check-site-status-result' );
 		$site_health = array(
-			'good'        => 0,
-			'recommended' => 0,
-			'critical'    => 0,
+			'good'            => 0,
+			'recommended'     => 0,
+			'critical'        => 0,
+			'critical_issues' => array(),
 		);
 		if ( is_string( $health_raw ) ) {
 			$decoded = json_decode( $health_raw, true );
@@ -188,6 +189,11 @@ class DW_WPM_Agent_REST_Controller {
 				$site_health['recommended'] = isset( $decoded['recommended'] ) ? (int) $decoded['recommended'] : 0;
 				$site_health['critical']    = isset( $decoded['critical'] ) ? (int) $decoded['critical'] : 0;
 			}
+		}
+
+		// Collect actual critical Site Health test labels/descriptions when criticals exist.
+		if ( $site_health['critical'] > 0 ) {
+			$site_health['critical_issues'] = $this->collect_critical_site_health_issues();
 		}
 
 		// Admin user count.
@@ -226,6 +232,64 @@ class DW_WPM_Agent_REST_Controller {
 		);
 
 		return new WP_REST_Response( $payload, 200 );
+	}
+
+	/**
+	 * Run WordPress core's direct Site Health checks to identify critical issues.
+	 *
+	 * @return array List of critical issues with test, label, badge, and description.
+	 */
+	private function collect_critical_site_health_issues() {
+		$issues = array();
+
+		if ( ! class_exists( 'WP_Site_Health' ) ) {
+			$health_file = ABSPATH . 'wp-admin/includes/class-wp-site-health.php';
+			if ( ! file_exists( $health_file ) ) {
+				return $issues;
+			}
+			require_once $health_file;
+		}
+
+		if ( ! class_exists( 'WP_Site_Health' ) ) {
+			return $issues;
+		}
+
+		try {
+			$health = WP_Site_Health::get_instance();
+			$tests  = WP_Site_Health::get_tests();
+			$direct = isset( $tests['direct'] ) && is_array( $tests['direct'] ) ? $tests['direct'] : array();
+
+			foreach ( $direct as $test_key => $test ) {
+				if ( empty( $test['test'] ) ) {
+					continue;
+				}
+
+				$result = null;
+				if ( is_string( $test['test'] ) ) {
+					$method = 'get_test_' . $test['test'];
+					if ( method_exists( $health, $method ) && is_callable( array( $health, $method ) ) ) {
+						$result = $health->$method();
+					} elseif ( is_callable( $test['test'] ) ) {
+						$result = call_user_func( $test['test'] );
+					}
+				} elseif ( is_callable( $test['test'] ) ) {
+					$result = call_user_func( $test['test'] );
+				}
+
+				if ( is_array( $result ) && isset( $result['status'] ) && 'critical' === $result['status'] ) {
+					$issues[] = array(
+						'test'        => sanitize_key( (string) $test_key ),
+						'label'       => isset( $result['label'] ) ? wp_strip_all_tags( (string) $result['label'] ) : (string) $test_key,
+						'badge'       => isset( $result['badge']['label'] ) ? wp_strip_all_tags( (string) $result['badge']['label'] ) : '',
+						'description' => isset( $result['description'] ) ? trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) $result['description'] ) ) ) : '',
+					);
+				}
+			}
+		} catch ( Throwable $e ) {
+			return $issues;
+		}
+
+		return $issues;
 	}
 
 	/**

@@ -18,6 +18,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $plugins        = isset( $payload['plugins'] ) && is_array( $payload['plugins'] ) ? $payload['plugins'] : array();
 $themes_updates = isset( $payload['themes_updates'] ) && is_array( $payload['themes_updates'] ) ? $payload['themes_updates'] : array();
+$crit_issues    = isset( $payload['site_health']['critical_issues'] ) && is_array( $payload['site_health']['critical_issues'] ) ? $payload['site_health']['critical_issues'] : array();
+$agent_version  = isset( $payload['agent_version'] ) ? (string) $payload['agent_version'] : '';
 $outdated_count = 0;
 foreach ( $plugins as $p ) {
 	if ( ! empty( $p['update_available'] ) ) {
@@ -121,6 +123,45 @@ foreach ( $plugins as $p ) {
 	</div>
 
 	<!-- Environment & Health Indicators -->
+	<?php if ( (int) $site->health_critical > 0 ) : ?>
+		<div class="dw-wpm-card dw-health-card" id="site-health">
+			<div class="dw-card-header">
+				<h2>
+					<span class="dw-badge dw-badge-red" style="margin-right:6px;"><?php echo (int) $site->health_critical; ?> Critical</span>
+					<?php esc_html_e( 'WordPress Site Health Issues', 'dw-wp-monitor' ); ?>
+				</h2>
+				<a href="<?php echo esc_url( untrailingslashit( $site->url ) . '/wp-admin/site-health.php' ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary">
+					<?php esc_html_e( 'Open Site Health in WP Admin', 'dw-wp-monitor' ); ?> &#8599;
+				</a>
+			</div>
+			<?php if ( ! empty( $crit_issues ) ) : ?>
+				<div class="dw-health-list">
+					<?php foreach ( $crit_issues as $issue ) : ?>
+						<div class="dw-health-issue">
+							<div class="dw-health-issue-title">
+								<strong><?php echo esc_html( isset( $issue['label'] ) ? $issue['label'] : '' ); ?></strong>
+								<?php if ( ! empty( $issue['badge'] ) ) : ?>
+									<span class="dw-badge dw-badge-muted"><?php echo esc_html( $issue['badge'] ); ?></span>
+								<?php endif; ?>
+							</div>
+							<?php if ( ! empty( $issue['description'] ) ) : ?>
+								<p class="dw-health-issue-desc"><?php echo esc_html( $issue['description'] ); ?></p>
+							<?php endif; ?>
+						</div>
+					<?php endforeach; ?>
+				</div>
+			<?php elseif ( '' === $agent_version || version_compare( $agent_version, '1.0.1', '<' ) ) : ?>
+				<p class="dw-muted" style="margin:0;">
+					<?php esc_html_e( 'Update DW WP Monitor Agent on this site to v1.0.1+ and click "Sync Telemetry" to display critical Site Health details here, or open Site Health in WP Admin directly.', 'dw-wp-monitor' ); ?>
+				</p>
+			<?php else : ?>
+				<p class="dw-muted" style="margin:0;">
+					<?php esc_html_e( 'WordPress Site Health reported a critical async check (such as Background Updates, REST API, Loopback, or Page Cache). Open Site Health in WP Admin to view the full diagnostic.', 'dw-wp-monitor' ); ?>
+				</p>
+			<?php endif; ?>
+		</div>
+	<?php endif; ?>
+
 	<div class="dw-wpm-card">
 		<h2><?php esc_html_e( 'Environment & Read-Only Indicators', 'dw-wp-monitor' ); ?></h2>
 		<div class="dw-env-grid">

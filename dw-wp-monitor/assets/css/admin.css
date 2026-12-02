@@ -323,6 +323,48 @@
 	color: #475569;
 }
 
+.dw-badge-link {
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.dw-badge-link:hover {
+	filter: brightness(0.95);
+	color: #991b1b;
+}
+
+.dw-health-card {
+	border-left: 4px solid #dc2626;
+}
+
+.dw-health-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.dw-health-issue {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	border-radius: 6px;
+	padding: 10px 14px;
+}
+
+.dw-health-issue-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: #7f1d1d;
+	font-size: 13px;
+}
+
+.dw-health-issue-desc {
+	margin: 6px 0 0;
+	color: #475569;
+	font-size: 12px;
+	line-height: 1.5;
+}
+
 .dw-flag-text {
 	color: #b91c1c;
 	font-weight: 600;
