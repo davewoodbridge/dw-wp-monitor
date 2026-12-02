@@ -36,10 +36,25 @@ class DW_WPM_Uptime_Monitor {
 
 		$probe = self::probe_url( $site->url, $timeout );
 
+		// If the homepage returns a WAF/content-negotiation block (e.g. 403/406) but the site
+		// has an Agent key configured, verify liveness via the authenticated Agent /ping endpoint.
+		if ( ! $probe['up'] && in_array( (int) $probe['http_code'], array( 401, 403, 406, 429 ), true ) && ! empty( $site->api_key ) ) {
+			$agent_probe = self::probe_via_agent( $site, $timeout );
+			if ( $agent_probe['up'] ) {
+				$probe = $agent_probe;
+			}
+		}
+
 		// Immediate single retry on transient failure if configured.
 		if ( ! $probe['up'] && $retry_delay > 0 ) {
 			sleep( min( 15, $retry_delay ) );
 			$probe = self::probe_url( $site->url, $timeout );
+			if ( ! $probe['up'] && in_array( (int) $probe['http_code'], array( 401, 403, 406, 429 ), true ) && ! empty( $site->api_key ) ) {
+				$agent_probe = self::probe_via_agent( $site, $timeout );
+				if ( $agent_probe['up'] ) {
+					$probe = $agent_probe;
+				}
+			}
 		}
 
 		$prev_status   = (string) $site->status;
@@ -125,7 +140,11 @@ class DW_WPM_Uptime_Monitor {
 			array(
 				'timeout'     => $timeout,
 				'redirection' => 5,
-				'user-agent'  => 'DW-WP-Monitor-Uptime/' . DW_WPM_VERSION,
+				'user-agent'  => 'Mozilla/5.0 (compatible; DW-WP-Monitor/' . DW_WPM_VERSION . '; +https://davewoodbridge.com)',
+				'headers'     => array(
+					'Accept'          => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+					'Accept-Language' => 'en-US,en;q=0.9',
+				),
 			)
 		);
 		$elapsed_ms = (int) round( ( microtime( true ) - $start ) * 1000 );
@@ -147,6 +166,36 @@ class DW_WPM_Uptime_Monitor {
 			'http_code'   => $code,
 			'response_ms' => $elapsed_ms,
 			'error'       => $is_up ? '' : sprintf( 'Unexpected HTTP %d response.', $code ),
+		);
+	}
+
+	/**
+	 * Fallback uptime probe using the authenticated Agent /ping endpoint when
+	 * a host WAF/ModSecurity returns 403/406 on automated homepage requests.
+	 *
+	 * @param object $site    Site row.
+	 * @param int    $timeout Timeout seconds.
+	 * @return array
+	 */
+	private static function probe_via_agent( $site, $timeout ) {
+		$start = microtime( true );
+		$res   = DW_WPM_Agent_Client::request( $site, 'GET', '/ping', array(), $timeout );
+		$ms    = (int) round( ( microtime( true ) - $start ) * 1000 );
+
+		if ( ! is_wp_error( $res ) && ! empty( $res['ok'] ) ) {
+			return array(
+				'up'          => true,
+				'http_code'   => 200,
+				'response_ms' => $ms,
+				'error'       => '',
+			);
+		}
+
+		return array(
+			'up'          => false,
+			'http_code'   => 0,
+			'response_ms' => $ms,
+			'error'       => is_wp_error( $res ) ? $res->get_error_message() : 'Agent ping failed.',
 		);
 	}
 

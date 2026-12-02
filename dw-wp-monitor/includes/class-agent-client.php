@@ -189,6 +189,15 @@ class DW_WPM_Agent_Client {
 			$sanity_ok   = ( $sanity_code >= 200 && $sanity_code < 400 );
 		}
 
+		// Fallback to authenticated Agent /ping if homepage WAF returns 403/406.
+		if ( ! $sanity_ok && in_array( $sanity_code, array( 401, 403, 406, 429 ), true ) ) {
+			$agent_ping = self::test_connection( $site );
+			if ( ! is_wp_error( $agent_ping ) && ! empty( $agent_ping['ok'] ) ) {
+				$sanity_ok   = true;
+				$sanity_code = 200;
+			}
+		}
+
 		$result['post_update_http_code'] = $sanity_code;
 		$result['post_update_healthy']   = $sanity_ok;
 
