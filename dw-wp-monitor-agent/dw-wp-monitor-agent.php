@@ -4,7 +4,7 @@
  * Plugin URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Update URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Description: Lightweight companion agent for DW WP Monitor. Exposes authenticated REST endpoints for site health telemetry and remote plugin updates.
- * Version:     1.0.1
+ * Version:     1.0.2
  * Author:      Dave Woodbridge
  * Author URI:  https://davewoodbridge.com
  * License:     GPL-2.0-or-later
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'DW_WPM_AGENT_VERSION', '1.0.1' );
+define( 'DW_WPM_AGENT_VERSION', '1.0.2' );
 define( 'DW_WPM_AGENT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DW_WPM_AGENT_URL', plugin_dir_url( __FILE__ ) );
 

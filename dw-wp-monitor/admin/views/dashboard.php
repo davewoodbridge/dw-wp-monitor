@@ -291,7 +291,9 @@ $ps_badge_class = static function ( $score ) {
 										</a>
 										<?php if ( (int) $site->theme_updates_count > 0 ) : ?>
 											<div class="dw-cell-sub">
-												<?php echo esc_html( sprintf( '%d theme update(s)', (int) $site->theme_updates_count ) ); ?>
+												<a href="<?php echo esc_url( $detail_url . '#themes' ); ?>" class="dw-updates-link">
+													<?php echo esc_html( sprintf( '%d theme update(s)', (int) $site->theme_updates_count ) ); ?>
+												</a>
 											</div>
 										<?php endif; ?>
 									</td>

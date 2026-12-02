@@ -17,6 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $plugins        = isset( $payload['plugins'] ) && is_array( $payload['plugins'] ) ? $payload['plugins'] : array();
+$themes         = isset( $payload['themes'] ) && is_array( $payload['themes'] ) ? $payload['themes'] : array();
 $themes_updates = isset( $payload['themes_updates'] ) && is_array( $payload['themes_updates'] ) ? $payload['themes_updates'] : array();
 $crit_issues    = isset( $payload['site_health']['critical_issues'] ) && is_array( $payload['site_health']['critical_issues'] ) ? $payload['site_health']['critical_issues'] : array();
 $agent_version  = isset( $payload['agent_version'] ) ? (string) $payload['agent_version'] : '';
@@ -24,6 +25,28 @@ $outdated_count = 0;
 foreach ( $plugins as $p ) {
 	if ( ! empty( $p['update_available'] ) ) {
 		++$outdated_count;
+	}
+}
+
+// Backward compatibility: if child site hasn't synced full themes list yet, build rows from themes_updates.
+if ( empty( $themes ) && ! empty( $themes_updates ) ) {
+	foreach ( $themes_updates as $tu ) {
+		$themes[] = array(
+			'stylesheet'       => isset( $tu['stylesheet'] ) ? $tu['stylesheet'] : '',
+			'name'             => isset( $tu['name'] ) ? $tu['name'] : '',
+			'version'          => isset( $tu['version'] ) ? $tu['version'] : '',
+			'active'           => false,
+			'is_parent'        => false,
+			'update_available' => true,
+			'new_version'      => isset( $tu['new_version'] ) ? $tu['new_version'] : '',
+		);
+	}
+}
+
+$outdated_themes_count = 0;
+foreach ( $themes as $t ) {
+	if ( ! empty( $t['update_available'] ) ) {
+		++$outdated_themes_count;
 	}
 }
 ?>
@@ -194,13 +217,99 @@ foreach ( $plugins as $p ) {
 
 		<?php if ( ! empty( $themes_updates ) ) : ?>
 			<div style="margin-top: 14px;">
-				<strong><?php esc_html_e( 'Pending Theme Updates (read-only):', 'dw-wp-monitor' ); ?></strong>
-				<?php foreach ( $themes_updates as $tu ) : ?>
-					<span class="dw-badge dw-badge-amber" style="margin-left: 6px;">
-						<?php echo esc_html( $tu['name'] . ' (' . $tu['version'] . ' -> ' . $tu['new_version'] . ')' ); ?>
-					</span>
-				<?php endforeach; ?>
+				<strong><?php esc_html_e( 'Pending Theme Updates:', 'dw-wp-monitor' ); ?></strong>
+				<a href="#themes" style="margin-left: 6px;"><?php echo esc_html( sprintf( 'Jump to %d theme update(s) &darr;', count( $themes_updates ) ) ); ?></a>
 			</div>
+		<?php endif; ?>
+	</div>
+
+	<!-- Themes Manager -->
+	<div class="dw-wpm-card" id="themes">
+		<div class="dw-card-header">
+			<h2><?php esc_html_e( 'Themes & Remote Updates', 'dw-wp-monitor' ); ?></h2>
+			<?php if ( $outdated_themes_count > 0 ) : ?>
+				<button type="button" class="button button-primary" id="dw-wpm-update-all-themes" data-site-id="<?php echo (int) $site->id; ?>">
+					<?php echo esc_html( sprintf( 'Update All %d Outdated Theme(s)', $outdated_themes_count ) ); ?>
+				</button>
+			<?php endif; ?>
+		</div>
+
+		<?php if ( $outdated_themes_count > 0 && ( '' === $agent_version || version_compare( $agent_version, '1.0.2', '<' ) ) ) : ?>
+			<p class="dw-muted" style="margin-top:0;">
+				<?php esc_html_e( 'Note: Remote theme updates require DW WP Monitor Agent v1.0.2+ on this site.', 'dw-wp-monitor' ); ?>
+			</p>
+		<?php endif; ?>
+
+		<div id="dw-wpm-theme-update-log" class="dw-update-log" style="display:none;"></div>
+
+		<?php if ( empty( $themes ) ) : ?>
+			<p class="dw-muted"><?php esc_html_e( 'No theme data synced yet. Click "Sync Telemetry" above.', 'dw-wp-monitor' ); ?></p>
+		<?php else : ?>
+			<?php
+			usort(
+				$themes,
+				static function ( $a, $b ) {
+					$ua = ! empty( $a['update_available'] ) ? 1 : 0;
+					$ub = ! empty( $b['update_available'] ) ? 1 : 0;
+					if ( $ua !== $ub ) {
+						return $ub - $ua;
+					}
+					return strcasecmp( $a['name'], $b['name'] );
+				}
+			);
+			?>
+			<table class="dw-wpm-table">
+				<thead>
+					<tr>
+						<th><?php esc_html_e( 'Theme', 'dw-wp-monitor' ); ?></th>
+						<th><?php esc_html_e( 'Status', 'dw-wp-monitor' ); ?></th>
+						<th><?php esc_html_e( 'Installed', 'dw-wp-monitor' ); ?></th>
+						<th><?php esc_html_e( 'Available', 'dw-wp-monitor' ); ?></th>
+						<th class="dw-col-actions"><?php esc_html_e( 'Action', 'dw-wp-monitor' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( $themes as $theme ) : ?>
+						<?php $has_update = ! empty( $theme['update_available'] ); ?>
+						<tr class="<?php echo $has_update ? 'is-flagged' : ''; ?>" data-theme-row="<?php echo esc_attr( $theme['stylesheet'] ); ?>">
+							<td>
+								<strong><?php echo esc_html( $theme['name'] ); ?></strong>
+								<div class="dw-cell-sub"><code><?php echo esc_html( $theme['stylesheet'] ); ?></code></div>
+							</td>
+							<td>
+								<?php if ( ! empty( $theme['active'] ) ) : ?>
+									<span class="dw-badge dw-badge-green"><?php esc_html_e( 'Active', 'dw-wp-monitor' ); ?></span>
+								<?php elseif ( ! empty( $theme['is_parent'] ) ) : ?>
+									<span class="dw-badge dw-badge-green"><?php esc_html_e( 'Parent Theme', 'dw-wp-monitor' ); ?></span>
+								<?php else : ?>
+									<span class="dw-badge dw-badge-muted"><?php esc_html_e( 'Inactive', 'dw-wp-monitor' ); ?></span>
+								<?php endif; ?>
+							</td>
+							<td><?php echo esc_html( $theme['version'] ); ?></td>
+							<td>
+								<?php if ( $has_update ) : ?>
+									<span class="dw-badge dw-badge-amber"><?php echo esc_html( $theme['new_version'] ); ?></span>
+								<?php else : ?>
+									<span class="dw-muted"><?php esc_html_e( 'Up to date', 'dw-wp-monitor' ); ?></span>
+								<?php endif; ?>
+							</td>
+							<td class="dw-col-actions">
+								<?php if ( $has_update ) : ?>
+									<button type="button"
+										class="button button-small button-primary dw-action-update-theme"
+										data-site-id="<?php echo (int) $site->id; ?>"
+										data-stylesheet="<?php echo esc_attr( $theme['stylesheet'] ); ?>"
+										data-theme-name="<?php echo esc_attr( $theme['name'] ); ?>">
+										<?php esc_html_e( 'Update Now', 'dw-wp-monitor' ); ?>
+									</button>
+								<?php else : ?>
+									<span class="dw-muted">&mdash;</span>
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
 		<?php endif; ?>
 	</div>
 

@@ -193,6 +193,33 @@
 					showToast('Update request failed.', 'error');
 					resetBtn(btn);
 				});
+			return;
+		}
+
+		// Update single theme
+		btn = e.target.closest('.dw-action-update-theme');
+		if (btn) {
+			var themeName = btn.dataset.themeName || btn.dataset.stylesheet;
+			if (!window.confirm('Update theme "' + themeName + '" on this site now?')) {
+				return;
+			}
+			setBtnBusy(btn, 'Updating...');
+			ajaxPost('dw_wpm_update_theme', {
+				site_id: btn.dataset.siteId,
+				stylesheet: btn.dataset.stylesheet
+			})
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Done', res.success ? 'success' : 'error');
+					if (res.success) {
+						setTimeout(function () { window.location.reload(); }, 1000);
+					} else {
+						resetBtn(btn);
+					}
+				})
+				.catch(function () {
+					showToast('Theme update request failed.', 'error');
+					resetBtn(btn);
+				});
 		}
 	});
 
@@ -258,6 +285,73 @@
 
 			chain.then(function () {
 				appendLog('All plugin updates finished. Reloading...');
+				setTimeout(function () { window.location.reload(); }, 1500);
+			});
+		});
+	}
+
+	// Sequential "Update All Outdated Themes" runner on Site Detail
+	var updateAllThemesBtn = document.getElementById('dw-wpm-update-all-themes');
+	if (updateAllThemesBtn) {
+		updateAllThemesBtn.addEventListener('click', function () {
+			var buttons = Array.prototype.slice.call(document.querySelectorAll('.dw-action-update-theme'));
+			if (!buttons.length) {
+				return;
+			}
+			if (!window.confirm('Sequentially update all ' + buttons.length + ' outdated theme(s) on this site?')) {
+				return;
+			}
+
+			var logBox = document.getElementById('dw-wpm-theme-update-log');
+			if (logBox) {
+				logBox.style.display = 'block';
+				logBox.innerHTML = '';
+			}
+
+			function appendLog(text, cls) {
+				if (!logBox) {
+					return;
+				}
+				var line = document.createElement('div');
+				if (cls) {
+					line.className = cls;
+				}
+				line.textContent = text;
+				logBox.appendChild(line);
+				logBox.scrollTop = logBox.scrollHeight;
+			}
+
+			setBtnBusy(updateAllThemesBtn, 'Updating...');
+			var siteId = updateAllThemesBtn.dataset.siteId;
+
+			var chain = Promise.resolve();
+			buttons.forEach(function (b, idx) {
+				chain = chain.then(function () {
+					var name = b.dataset.themeName || b.dataset.stylesheet;
+					appendLog('[' + (idx + 1) + '/' + buttons.length + '] Updating theme ' + name + '...');
+					setBtnBusy(b, 'Updating...');
+					return ajaxPost('dw_wpm_update_theme', {
+						site_id: siteId,
+						stylesheet: b.dataset.stylesheet
+					})
+						.then(function (res) {
+							if (res.success) {
+								appendLog('  OK: ' + (res.data && res.data.message ? res.data.message : 'Updated'), 'is-ok');
+								b.textContent = 'Updated';
+							} else {
+								appendLog('  ERROR: ' + (res.data && res.data.message ? res.data.message : 'Failed'), 'is-err');
+								resetBtn(b);
+							}
+						})
+						.catch(function () {
+							appendLog('  ERROR: Network/timeout error', 'is-err');
+							resetBtn(b);
+						});
+				});
+			});
+
+			chain.then(function () {
+				appendLog('All theme updates finished. Reloading...');
 				setTimeout(function () { window.location.reload(); }, 1500);
 			});
 		});

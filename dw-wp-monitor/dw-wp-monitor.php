@@ -4,7 +4,7 @@
  * Plugin URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Update URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Description: Centralized WordPress management, uptime monitoring, PageSpeed Insights tracking, and remote plugin updates for SOGC and client sites.
- * Version:     1.0.1
+ * Version:     1.0.2
  * Author:      Dave Woodbridge
  * Author URI:  https://davewoodbridge.com
  * License:     GPL-2.0-or-later
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'DW_WPM_VERSION', '1.0.1' );
+define( 'DW_WPM_VERSION', '1.0.2' );
 define( 'DW_WPM_DB_VERSION', '1.0.0' );
 define( 'DW_WPM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DW_WPM_URL', plugin_dir_url( __FILE__ ) );

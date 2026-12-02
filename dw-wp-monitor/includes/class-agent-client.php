@@ -220,4 +220,77 @@ class DW_WPM_Agent_Client {
 
 		return $result;
 	}
+
+	/**
+	 * Send a remote theme update command, then run a post-update health check and re-sync.
+	 *
+	 * @param object $site       Site row.
+	 * @param string $stylesheet Theme stylesheet slug.
+	 * @return array|WP_Error
+	 */
+	public static function update_theme( $site, $stylesheet ) {
+		$result = self::request(
+			$site,
+			'POST',
+			'/update-theme',
+			array( 'stylesheet' => $stylesheet ),
+			120
+		);
+
+		if ( is_wp_error( $result ) ) {
+			DW_WPM_DB::log_activity( $site->id, 'theme_update_error', 'error', 'Update failed for theme ' . $stylesheet . ': ' . $result->get_error_message() );
+			return $result;
+		}
+
+		// Post-update homepage sanity check (with Agent /ping fallback for WAF 403/406).
+		$sanity_response = wp_remote_get(
+			$site->url,
+			array(
+				'timeout'     => 15,
+				'redirection' => 3,
+				'user-agent'  => 'Mozilla/5.0 (compatible; DW-WP-Monitor/' . DW_WPM_VERSION . '; +https://davewoodbridge.com)',
+				'headers'     => array(
+					'Accept'          => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+					'Accept-Language' => 'en-US,en;q=0.9',
+				),
+			)
+		);
+
+		$sanity_ok   = false;
+		$sanity_code = 0;
+		if ( ! is_wp_error( $sanity_response ) ) {
+			$sanity_code = (int) wp_remote_retrieve_response_code( $sanity_response );
+			$sanity_ok   = ( $sanity_code >= 200 && $sanity_code < 400 );
+		}
+
+		if ( ! $sanity_ok && in_array( $sanity_code, array( 401, 403, 406, 429 ), true ) ) {
+			$agent_ping = self::test_connection( $site );
+			if ( ! is_wp_error( $agent_ping ) && ! empty( $agent_ping['ok'] ) ) {
+				$sanity_ok   = true;
+				$sanity_code = 200;
+			}
+		}
+
+		$result['post_update_http_code'] = $sanity_code;
+		$result['post_update_healthy']   = $sanity_ok;
+
+		if ( ! empty( $result['success'] ) ) {
+			$msg = sprintf(
+				'Updated theme %s (%s -> %s). Post-update HTTP: %d.',
+				$stylesheet,
+				isset( $result['old_version'] ) ? $result['old_version'] : '?',
+				isset( $result['new_version'] ) ? $result['new_version'] : '?',
+				$sanity_code
+			);
+			DW_WPM_DB::log_activity( $site->id, 'theme_updated', $sanity_ok ? 'info' : 'warning', $msg );
+
+			// Refresh stored site telemetry so theme update counts reflect the new state.
+			self::sync_site( $site );
+		} else {
+			$err = isset( $result['error'] ) ? $result['error'] : 'Unknown error';
+			DW_WPM_DB::log_activity( $site->id, 'theme_update_error', 'error', 'Update failed for theme ' . $stylesheet . ': ' . $err );
+		}
+
+		return $result;
+	}
 }

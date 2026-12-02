@@ -51,6 +51,23 @@ class DW_WPM_Agent_REST_Controller {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/update-theme',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_update_theme' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+				'args'                => array(
+					'stylesheet' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -143,26 +160,43 @@ class DW_WPM_Agent_REST_Controller {
 			);
 		}
 
-		// Themes & theme updates (read-only indicators).
-		$current_theme   = wp_get_theme();
-		$theme_updates   = get_site_transient( 'update_themes' );
-		$themes_updates  = array();
-		$theme_upd_count = 0;
+		// Themes & theme updates.
+		$all_themes        = wp_get_themes();
+		$current_theme     = wp_get_theme();
+		$active_stylesheet = $current_theme->get_stylesheet();
+		$parent_stylesheet = $current_theme->parent() ? $current_theme->parent()->get_stylesheet() : '';
+		$theme_updates     = get_site_transient( 'update_themes' );
+		$themes_response   = array();
+		$themes_updates    = array();
+		$theme_upd_count   = 0;
 
-		if ( ! empty( $theme_updates->response ) && is_array( $theme_updates->response ) ) {
-			foreach ( $theme_updates->response as $stylesheet => $t_update ) {
+		foreach ( $all_themes as $stylesheet => $theme_obj ) {
+			$has_update  = isset( $theme_updates->response[ $stylesheet ] );
+			$new_version = $has_update && isset( $theme_updates->response[ $stylesheet ]['new_version'] )
+				? (string) $theme_updates->response[ $stylesheet ]['new_version']
+				: '';
+
+			if ( $has_update ) {
 				++$theme_upd_count;
-				$theme_obj        = wp_get_theme( $stylesheet );
 				$themes_updates[] = array(
 					'stylesheet'  => $stylesheet,
-					'name'        => $theme_obj->exists() ? $theme_obj->get( 'Name' ) : $stylesheet,
-					'version'     => $theme_obj->exists() ? $theme_obj->get( 'Version' ) : '',
-					'new_version' => isset( $t_update['new_version'] ) ? (string) $t_update['new_version'] : '',
+					'name'        => $theme_obj->get( 'Name' ),
+					'version'     => $theme_obj->get( 'Version' ),
+					'new_version' => $new_version,
 				);
 			}
+
+			$themes_response[] = array(
+				'stylesheet'       => $stylesheet,
+				'name'             => $theme_obj->get( 'Name' ),
+				'version'          => $theme_obj->get( 'Version' ),
+				'active'           => ( $stylesheet === $active_stylesheet ),
+				'is_parent'        => ( '' !== $parent_stylesheet && $stylesheet === $parent_stylesheet ),
+				'update_available' => $has_update,
+				'new_version'      => $new_version,
+			);
 		}
 
-		$active_stylesheet = $current_theme->get_stylesheet();
 		$active_theme_info = array(
 			'name'             => $current_theme->get( 'Name' ),
 			'version'          => $current_theme->get( 'Version' ),
@@ -220,6 +254,8 @@ class DW_WPM_Agent_REST_Controller {
 			'timezone'             => wp_timezone_string(),
 			'admin_user_count'     => $admin_user_count,
 			'active_theme'         => $active_theme_info,
+			'themes'               => $themes_response,
+			'themes_total'         => count( $themes_response ),
 			'themes_update_count'  => $theme_upd_count,
 			'themes_updates'       => $themes_updates,
 			'plugins'              => $plugins_response,
@@ -390,6 +426,99 @@ class DW_WPM_Agent_REST_Controller {
 			array(
 				'success'     => true,
 				'plugin'      => $plugin_file,
+				'old_version' => $old_version,
+				'new_version' => $new_version,
+				'messages'    => $skin->messages,
+				'error'       => '',
+			),
+			200
+		);
+	}
+
+	/**
+	 * Handle /update-theme remote theme update request.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_update_theme( WP_REST_Request $request ) {
+		$stylesheet = (string) $request->get_param( 'stylesheet' );
+
+		if ( ! function_exists( 'request_filesystem_credentials' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		if ( ! class_exists( 'Theme_Upgrader' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		}
+		if ( ! function_exists( 'wp_update_themes' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/update.php';
+		}
+
+		$theme = wp_get_theme( $stylesheet );
+		if ( ! $theme->exists() ) {
+			return new WP_Error(
+				'dw_wpm_theme_not_found',
+				__( 'The specified theme is not installed on this site.', 'dw-wp-monitor-agent' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$old_version = (string) $theme->get( 'Version' );
+
+		// Refresh update transient so the upgrader has fresh download package URLs.
+		wp_update_themes();
+
+		$skin     = new DW_WPM_Agent_Upgrader_Skin();
+		$upgrader = new Theme_Upgrader( $skin );
+
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 180 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
+		$result = $upgrader->upgrade( $stylesheet );
+
+		wp_clean_themes_cache( true );
+		$updated_theme = wp_get_theme( $stylesheet );
+		$new_version   = $updated_theme->exists() ? (string) $updated_theme->get( 'Version' ) : $old_version;
+
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'stylesheet'  => $stylesheet,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $result->get_error_message(),
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		if ( false === $result || ! empty( $skin->errors ) ) {
+			$err = ! empty( $skin->errors )
+				? implode( '; ', $skin->errors )
+				: __( 'Theme update failed (filesystem permissions or package unavailable).', 'dw-wp-monitor-agent' );
+
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'stylesheet'  => $stylesheet,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $err,
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		wp_update_themes();
+
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
+				'stylesheet'  => $stylesheet,
 				'old_version' => $old_version,
 				'new_version' => $new_version,
 				'messages'    => $skin->messages,

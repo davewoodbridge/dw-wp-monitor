@@ -31,6 +31,7 @@ class DW_WPM_Admin {
 		add_action( 'wp_ajax_dw_wpm_ping_site', array( $this, 'ajax_ping_site' ) );
 		add_action( 'wp_ajax_dw_wpm_run_pagespeed', array( $this, 'ajax_run_pagespeed' ) );
 		add_action( 'wp_ajax_dw_wpm_update_plugin', array( $this, 'ajax_update_plugin' ) );
+		add_action( 'wp_ajax_dw_wpm_update_theme', array( $this, 'ajax_update_theme' ) );
 		add_action( 'wp_ajax_dw_wpm_dismiss_ps_flag', array( $this, 'ajax_dismiss_ps_flag' ) );
 		add_action( 'wp_ajax_dw_wpm_send_test_email', array( $this, 'ajax_send_test_email' ) );
 	}
@@ -504,6 +505,51 @@ class DW_WPM_Admin {
 				'message'     => sprintf(
 					'Updated %s (%s -> %s). %s',
 					$plugin_file,
+					isset( $res['old_version'] ) ? $res['old_version'] : '?',
+					isset( $res['new_version'] ) ? $res['new_version'] : '?',
+					$health_note
+				),
+				'new_version' => isset( $res['new_version'] ) ? $res['new_version'] : '',
+				'healthy'     => ! empty( $res['post_update_healthy'] ),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Remotely update a single theme on a child site.
+	 */
+	public function ajax_update_theme() {
+		$this->verify_ajax();
+		$site_id    = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$stylesheet = isset( $_POST['stylesheet'] ) ? sanitize_text_field( wp_unslash( $_POST['stylesheet'] ) ) : '';
+
+		$site = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site || '' === $stylesheet ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid site or theme.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Agent_Client::update_theme( $site, $stylesheet );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		if ( empty( $res['success'] ) ) {
+			wp_send_json_error(
+				array(
+					'message' => ! empty( $res['error'] ) ? $res['error'] : __( 'Theme update failed.', 'dw-wp-monitor' ),
+				)
+			);
+		}
+
+		$health_note = ! empty( $res['post_update_healthy'] )
+			? sprintf( 'Site healthy (HTTP %d).', (int) $res['post_update_http_code'] )
+			: sprintf( 'WARNING: Site returned HTTP %d after update!', (int) $res['post_update_http_code'] );
+
+		wp_send_json_success(
+			array(
+				'message'     => sprintf(
+					'Updated theme %s (%s -> %s). %s',
+					$stylesheet,
 					isset( $res['old_version'] ) ? $res['old_version'] : '?',
 					isset( $res['new_version'] ) ? $res['new_version'] : '?',
 					$health_note
