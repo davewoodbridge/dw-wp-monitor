@@ -172,9 +172,10 @@ class DW_WPM_Admin {
 			wp_die( esc_html__( 'You do not have permission to access DW WP Monitor.', 'dw-wp-monitor' ) );
 		}
 
-		$groups   = DW_WPM_DB::get_groups();
-		$sites    = DW_WPM_DB::get_sites( false );
-		$settings = DW_WPM_Settings::get_all();
+		$groups    = DW_WPM_DB::get_groups();
+		$sites     = DW_WPM_DB::get_sites( false );
+		$settings  = DW_WPM_Settings::get_all();
+		$latest_ps = DW_WPM_DB::get_latest_pagespeed_map();
 
 		include DW_WPM_DIR . 'admin/views/dashboard.php';
 	}

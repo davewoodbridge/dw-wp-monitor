@@ -198,7 +198,7 @@ $ps_badge_class = static function ( $score ) {
 								<th><?php esc_html_e( 'Uptime', 'dw-wp-monitor' ); ?></th>
 								<th><?php esc_html_e( 'WordPress & Env', 'dw-wp-monitor' ); ?></th>
 								<th><?php esc_html_e( 'Updates', 'dw-wp-monitor' ); ?></th>
-								<th><?php esc_html_e( 'PageSpeed', 'dw-wp-monitor' ); ?></th>
+								<th title="<?php esc_attr_e( 'Performance / Accessibility / SEO', 'dw-wp-monitor' ); ?>"><?php esc_html_e( 'PageSpeed (P/A/S)', 'dw-wp-monitor' ); ?></th>
 								<th><?php esc_html_e( 'Indicators', 'dw-wp-monitor' ); ?></th>
 								<th class="dw-col-actions"><?php esc_html_e( 'Actions', 'dw-wp-monitor' ); ?></th>
 							</tr>
@@ -297,15 +297,40 @@ $ps_badge_class = static function ( $score ) {
 									</td>
 
 									<td>
-										<div class="dw-ps-scores">
-											<span class="dw-badge <?php echo esc_attr( $ps_badge_class( $site->ps_mobile_score ) ); ?>" title="<?php esc_attr_e( 'Mobile Performance', 'dw-wp-monitor' ); ?>">
-												M: <?php echo null !== $site->ps_mobile_score && '' !== $site->ps_mobile_score ? (int) $site->ps_mobile_score : '&mdash;'; ?>
-											</span>
-											<?php if ( 'mobile' !== $settings['pagespeed_strategy'] || ( null !== $site->ps_desktop_score && '' !== $site->ps_desktop_score ) ) : ?>
-												<span class="dw-badge <?php echo esc_attr( $ps_badge_class( $site->ps_desktop_score ) ); ?>" title="<?php esc_attr_e( 'Desktop Performance', 'dw-wp-monitor' ); ?>">
-													D: <?php echo null !== $site->ps_desktop_score && '' !== $site->ps_desktop_score ? (int) $site->ps_desktop_score : '&mdash;'; ?>
-												</span>
-											<?php endif; ?>
+										<?php
+										$site_ps_mobile  = isset( $latest_ps[ (int) $site->id ]['mobile'] ) ? $latest_ps[ (int) $site->id ]['mobile'] : null;
+										$site_ps_desktop = isset( $latest_ps[ (int) $site->id ]['desktop'] ) ? $latest_ps[ (int) $site->id ]['desktop'] : null;
+										$show_desktop    = ( 'mobile' !== $settings['pagespeed_strategy'] || null !== $site_ps_desktop || ( null !== $site->ps_desktop_score && '' !== $site->ps_desktop_score ) );
+
+										$render_ps_row = static function ( $label, $perf, $a11y, $seo ) use ( $ps_badge_class ) {
+											$full = ( 'M' === $label ) ? 'Mobile' : 'Desktop';
+											echo '<div class="dw-ps-row">';
+											echo '<span class="dw-ps-strat" title="' . esc_attr( $full ) . '">' . esc_html( $label ) . '</span>';
+											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $perf ) ) . '" title="' . esc_attr( $full . ' Performance' ) . '">P ' . ( null !== $perf && '' !== $perf ? (int) $perf : '&mdash;' ) . '</span>';
+											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $a11y ) ) . '" title="' . esc_attr( $full . ' Accessibility' ) . '">A ' . ( null !== $a11y && '' !== $a11y ? (int) $a11y : '&mdash;' ) . '</span>';
+											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $seo ) ) . '" title="' . esc_attr( $full . ' SEO' ) . '">S ' . ( null !== $seo && '' !== $seo ? (int) $seo : '&mdash;' ) . '</span>';
+											echo '</div>';
+										};
+										?>
+										<div class="dw-ps-stack">
+											<?php
+											if ( 'desktop' !== $settings['pagespeed_strategy'] || null !== $site_ps_mobile || ( null !== $site->ps_mobile_score && '' !== $site->ps_mobile_score ) ) {
+												$render_ps_row(
+													'M',
+													$site_ps_mobile ? $site_ps_mobile->performance_score : $site->ps_mobile_score,
+													$site_ps_mobile ? $site_ps_mobile->accessibility_score : null,
+													$site_ps_mobile ? $site_ps_mobile->seo_score : null
+												);
+											}
+											if ( $show_desktop ) {
+												$render_ps_row(
+													'D',
+													$site_ps_desktop ? $site_ps_desktop->performance_score : $site->ps_desktop_score,
+													$site_ps_desktop ? $site_ps_desktop->accessibility_score : null,
+													$site_ps_desktop ? $site_ps_desktop->seo_score : null
+												);
+											}
+											?>
 										</div>
 										<?php if ( (int) $site->ps_flagged === 1 ) : ?>
 											<div class="dw-cell-sub">

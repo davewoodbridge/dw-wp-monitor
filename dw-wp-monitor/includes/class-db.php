@@ -413,6 +413,35 @@ class DW_WPM_DB {
 		);
 	}
 
+	/**
+	 * Fetch the most recent successful PageSpeed log per site and strategy.
+	 *
+	 * @return array Map of [ site_id => [ 'mobile' => object, 'desktop' => object ] ].
+	 */
+	public static function get_latest_pagespeed_map() {
+		global $wpdb;
+		$table = self::table( 'pagespeed_logs' );
+
+		$rows = $wpdb->get_results(
+			"SELECT p.*
+			 FROM {$table} p
+			 INNER JOIN (
+				SELECT site_id, strategy, MAX(id) AS max_id
+				FROM {$table}
+				WHERE status = 'ok'
+				GROUP BY site_id, strategy
+			 ) latest ON p.id = latest.max_id" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+
+		$map = array();
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$map[ (int) $row->site_id ][ $row->strategy ] = $row;
+			}
+		}
+		return $map;
+	}
+
 	public static function log_activity( $site_id, $event_type, $severity, $message, $details = '' ) {
 		global $wpdb;
 		$wpdb->insert(
