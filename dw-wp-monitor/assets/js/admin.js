@@ -224,6 +224,86 @@
 			return;
 		}
 
+		// Update all plugins & themes for a site directly from Dashboard
+		btn = e.target.closest('.dw-action-update-site-all');
+		if (btn) {
+			var siteId = btn.dataset.siteId;
+			var siteName = btn.dataset.siteName || 'this site';
+			var plugins = [];
+			var themes = [];
+			try { plugins = JSON.parse(btn.dataset.plugins || '[]'); } catch (err) { plugins = []; }
+			try { themes = JSON.parse(btn.dataset.themes || '[]'); } catch (err) { themes = []; }
+
+			var queue = [];
+			plugins.forEach(function (p) { queue.push({ kind: 'plugin', id: p.file, name: p.name }); });
+			themes.forEach(function (t) { queue.push({ kind: 'theme', id: t.stylesheet, name: t.name }); });
+
+			if (!queue.length) {
+				showToast('No pending updates for ' + siteName + '.', 'info');
+				return;
+			}
+
+			var confirmLines = ['Update ' + queue.length + ' item(s) on ' + siteName + '?'];
+			if (plugins.length) {
+				confirmLines.push('\nPlugins (' + plugins.length + '): ' + plugins.map(function (p) { return p.name; }).join(', '));
+			}
+			if (themes.length) {
+				confirmLines.push('\nThemes (' + themes.length + '): ' + themes.map(function (t) { return t.name; }).join(', '));
+			}
+			if (!window.confirm(confirmLines.join(''))) {
+				return;
+			}
+
+			setBtnBusy(btn, 'Updating (0/' + queue.length + ')...');
+			var succeeded = 0;
+			var failed = 0;
+			var halted = false;
+
+			var chain = Promise.resolve();
+			queue.forEach(function (item, idx) {
+				chain = chain.then(function () {
+					if (halted) {
+						return;
+					}
+					btn.textContent = 'Updating (' + (idx + 1) + '/' + queue.length + ')...';
+					var action = item.kind === 'theme' ? 'dw_wpm_update_theme' : 'dw_wpm_update_plugin';
+					var payload = { site_id: siteId };
+					if (item.kind === 'theme') {
+						payload.stylesheet = item.id;
+					} else {
+						payload.plugin = item.id;
+					}
+
+					return ajaxPost(action, payload)
+						.then(function (res) {
+							if (res.success) {
+								succeeded++;
+								if (res.data && res.data.healthy === false) {
+									halted = true;
+									showToast('HALTED on ' + siteName + ': ' + item.name + ' updated, but post-update health check failed!', 'error');
+								}
+							} else {
+								failed++;
+								showToast('Failed updating ' + item.name + ': ' + (res.data && res.data.message ? res.data.message : 'Error'), 'error');
+							}
+						})
+						.catch(function () {
+							failed++;
+							showToast('Request failed while updating ' + item.name + '.', 'error');
+						});
+				});
+			});
+
+			chain.then(function () {
+				if (!halted) {
+					var summary = 'Updated ' + succeeded + ' of ' + queue.length + ' item(s) on ' + siteName + (failed ? ' (' + failed + ' failed).' : '.');
+					showToast(summary, failed ? 'error' : 'success');
+				}
+				setTimeout(function () { window.location.reload(); }, halted ? 2500 : 1100);
+			});
+			return;
+		}
+
 		// Update single theme
 		btn = e.target.closest('.dw-action-update-theme');
 		if (btn) {

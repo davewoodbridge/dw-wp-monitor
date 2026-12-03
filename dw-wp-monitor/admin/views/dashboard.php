@@ -222,6 +222,42 @@ $ps_badge_class = static function ( $score ) {
 								if ( (int) $site->is_active === 0 ) {
 									$row_classes[] = 'is-paused';
 								}
+
+								$site_payload    = ! empty( $site->status_payload ) ? json_decode( $site->status_payload, true ) : array();
+								$pending_plugins = array();
+								$pending_themes  = array();
+								if ( is_array( $site_payload ) ) {
+									if ( ! empty( $site_payload['plugins'] ) && is_array( $site_payload['plugins'] ) ) {
+										foreach ( $site_payload['plugins'] as $pl ) {
+											if ( ! empty( $pl['update_available'] ) && ! empty( $pl['file'] ) ) {
+												$pending_plugins[] = array(
+													'file' => (string) $pl['file'],
+													'name' => ! empty( $pl['name'] ) ? (string) $pl['name'] : (string) $pl['file'],
+												);
+											}
+										}
+									}
+									if ( ! empty( $site_payload['themes'] ) && is_array( $site_payload['themes'] ) ) {
+										foreach ( $site_payload['themes'] as $th ) {
+											if ( ! empty( $th['update_available'] ) && ! empty( $th['stylesheet'] ) ) {
+												$pending_themes[] = array(
+													'stylesheet' => (string) $th['stylesheet'],
+													'name'       => ! empty( $th['name'] ) ? (string) $th['name'] : (string) $th['stylesheet'],
+												);
+											}
+										}
+									} elseif ( ! empty( $site_payload['themes_updates'] ) && is_array( $site_payload['themes_updates'] ) ) {
+										foreach ( $site_payload['themes_updates'] as $tu ) {
+											if ( ! empty( $tu['stylesheet'] ) ) {
+												$pending_themes[] = array(
+													'stylesheet' => (string) $tu['stylesheet'],
+													'name'       => ! empty( $tu['name'] ) ? (string) $tu['name'] : (string) $tu['stylesheet'],
+												);
+											}
+										}
+									}
+								}
+								$pending_total = count( $pending_plugins ) + count( $pending_themes );
 								?>
 								<tr class="<?php echo esc_attr( implode( ' ', $row_classes ) ); ?>" data-site-id="<?php echo (int) $site->id; ?>">
 									<td>
@@ -360,18 +396,15 @@ $ps_badge_class = static function ( $score ) {
 											<?php if ( (int) $site->health_critical > 0 ) : ?>
 												<?php
 												$crit_tooltip = __( 'Site Health critical issue — click to inspect', 'dw-wp-monitor' );
-												if ( ! empty( $site->status_payload ) ) {
-													$site_payload = json_decode( $site->status_payload, true );
-													if ( ! empty( $site_payload['site_health']['critical_issues'] ) && is_array( $site_payload['site_health']['critical_issues'] ) ) {
-														$labels = array();
-														foreach ( $site_payload['site_health']['critical_issues'] as $ci ) {
-															if ( ! empty( $ci['label'] ) ) {
-																$labels[] = '• ' . $ci['label'];
-															}
+												if ( ! empty( $site_payload['site_health']['critical_issues'] ) && is_array( $site_payload['site_health']['critical_issues'] ) ) {
+													$labels = array();
+													foreach ( $site_payload['site_health']['critical_issues'] as $ci ) {
+														if ( ! empty( $ci['label'] ) ) {
+															$labels[] = '• ' . $ci['label'];
 														}
-														if ( ! empty( $labels ) ) {
-															$crit_tooltip = "Site Health Critical:\n" . implode( "\n", $labels );
-														}
+													}
+													if ( ! empty( $labels ) ) {
+														$crit_tooltip = "Site Health Critical:\n" . implode( "\n", $labels );
 													}
 												}
 												?>
@@ -383,7 +416,18 @@ $ps_badge_class = static function ( $score ) {
 									</td>
 
 									<td class="dw-col-actions">
-										<a href="<?php echo esc_url( $detail_url ); ?>" class="button button-small button-primary"><?php esc_html_e( 'Manage', 'dw-wp-monitor' ); ?></a>
+										<?php if ( $pending_total > 0 ) : ?>
+											<button type="button"
+												class="button button-small button-primary dw-action-update-site-all"
+												data-site-id="<?php echo (int) $site->id; ?>"
+												data-site-name="<?php echo esc_attr( $site->name ); ?>"
+												data-plugins="<?php echo esc_attr( wp_json_encode( $pending_plugins ) ); ?>"
+												data-themes="<?php echo esc_attr( wp_json_encode( $pending_themes ) ); ?>"
+												title="<?php esc_attr_e( 'Sequentially update all pending plugins and themes on this site', 'dw-wp-monitor' ); ?>">
+												<?php echo esc_html( sprintf( 'Update All (%d)', $pending_total ) ); ?>
+											</button>
+										<?php endif; ?>
+										<a href="<?php echo esc_url( $detail_url ); ?>" class="button button-small <?php echo $pending_total > 0 ? '' : 'button-primary'; ?>"><?php esc_html_e( 'Manage', 'dw-wp-monitor' ); ?></a>
 										<button type="button" class="button button-small dw-action-sync" data-site-id="<?php echo (int) $site->id; ?>" title="<?php esc_attr_e( 'Sync WordPress telemetry', 'dw-wp-monitor' ); ?>"><?php esc_html_e( 'Sync', 'dw-wp-monitor' ); ?></button>
 										<button type="button" class="button button-small dw-action-ping" data-site-id="<?php echo (int) $site->id; ?>" title="<?php esc_attr_e( 'Ping site now', 'dw-wp-monitor' ); ?>"><?php esc_html_e( 'Ping', 'dw-wp-monitor' ); ?></button>
 										<button type="button" class="button button-small dw-action-pagespeed" data-site-id="<?php echo (int) $site->id; ?>" title="<?php esc_attr_e( 'Run PageSpeed scan now', 'dw-wp-monitor' ); ?>"><?php esc_html_e( 'PSI', 'dw-wp-monitor' ); ?></button>
