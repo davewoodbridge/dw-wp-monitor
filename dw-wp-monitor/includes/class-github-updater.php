@@ -149,7 +149,11 @@ class DW_WPM_GitHub_Updater {
 			'requires_php' => '7.4',
 		);
 
-		if ( version_compare( $release['version'], DW_WPM_VERSION, '>' ) ) {
+		$installed_version = ! empty( $transient->checked[ $this->basename ] )
+			? (string) $transient->checked[ $this->basename ]
+			: DW_WPM_VERSION;
+
+		if ( version_compare( $release['version'], $installed_version, '>' ) ) {
 			$transient->response[ $this->basename ] = $update_obj;
 			unset( $transient->no_update[ $this->basename ] );
 		} else {

@@ -115,6 +115,24 @@ class DW_WPM_Agent_Client {
 
 		$health_critical = isset( $data['site_health']['critical'] ) ? (int) $data['site_health']['critical'] : 0;
 
+		// Guard against stale transients reporting an update where new_version <= installed version.
+		if ( ! empty( $data['plugins'] ) && is_array( $data['plugins'] ) ) {
+			$recalc_plugin_updates = 0;
+			foreach ( $data['plugins'] as $idx => $pl ) {
+				if ( ! empty( $pl['update_available'] ) ) {
+					$cur_v = isset( $pl['version'] ) ? (string) $pl['version'] : '';
+					$new_v = isset( $pl['new_version'] ) ? (string) $pl['new_version'] : '';
+					if ( '' !== $cur_v && '' !== $new_v && version_compare( $new_v, $cur_v, '<=' ) ) {
+						$data['plugins'][ $idx ]['update_available'] = false;
+						$data['plugins'][ $idx ]['new_version']      = '';
+					} else {
+						++$recalc_plugin_updates;
+					}
+				}
+			}
+			$data['plugins_update_count'] = $recalc_plugin_updates;
+		}
+
 		DW_WPM_DB::update_site_fields(
 			$site->id,
 			array(

@@ -140,10 +140,12 @@ class DW_WPM_Agent_REST_Controller {
 		$plugin_upd_count = 0;
 
 		foreach ( $all_plugins as $plugin_file => $plugin_data ) {
-			$has_update  = isset( $plugin_updates->response[ $plugin_file ] );
-			$new_version = $has_update && isset( $plugin_updates->response[ $plugin_file ]->new_version )
+			$installed_ver = isset( $plugin_data['Version'] ) ? (string) $plugin_data['Version'] : '';
+			$raw_update    = isset( $plugin_updates->response[ $plugin_file ] );
+			$new_version   = $raw_update && isset( $plugin_updates->response[ $plugin_file ]->new_version )
 				? (string) $plugin_updates->response[ $plugin_file ]->new_version
 				: '';
+			$has_update    = $raw_update && ( '' === $new_version || '' === $installed_ver || version_compare( $new_version, $installed_ver, '>' ) );
 
 			if ( $has_update ) {
 				++$plugin_upd_count;
@@ -152,10 +154,10 @@ class DW_WPM_Agent_REST_Controller {
 			$plugins_response[] = array(
 				'file'             => $plugin_file,
 				'name'             => isset( $plugin_data['Name'] ) ? wp_strip_all_tags( $plugin_data['Name'] ) : $plugin_file,
-				'version'          => isset( $plugin_data['Version'] ) ? (string) $plugin_data['Version'] : '',
+				'version'          => $installed_ver,
 				'active'           => in_array( $plugin_file, $active_plugins, true ) || ( is_multisite() && is_plugin_active_for_network( $plugin_file ) ),
 				'update_available' => $has_update,
-				'new_version'      => $new_version,
+				'new_version'      => $has_update ? $new_version : '',
 				'auto_update'      => in_array( $plugin_file, $auto_updates, true ),
 			);
 		}
