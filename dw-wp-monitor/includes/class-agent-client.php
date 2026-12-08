@@ -39,6 +39,12 @@ class DW_WPM_Agent_Client {
 			$nonce = wp_generate_password( 32, false, false );
 		}
 
+		// Append cache-busting query params on GET requests so Varnish/Nginx/Cloudflare never serve stale /status JSON.
+		if ( 'GET' === $method ) {
+			$sep  = ( false !== strpos( $url, '?' ) ) ? '&' : '?';
+			$url .= $sep . '_dw_cb=' . rawurlencode( $timestamp . '-' . substr( $nonce, 0, 8 ) );
+		}
+
 		$payload   = $timestamp . "\n" . $nonce . "\n" . $method . "\n" . $route . "\n" . $raw_body;
 		$signature = hash_hmac( 'sha256', $payload, $secret );
 
@@ -49,6 +55,8 @@ class DW_WPM_Agent_Client {
 			'headers'     => array(
 				'Content-Type'       => 'application/json',
 				'Accept'             => 'application/json',
+				'Cache-Control'      => 'no-cache, no-store, must-revalidate',
+				'Pragma'             => 'no-cache',
 				'X-DW-WPM-Timestamp' => $timestamp,
 				'X-DW-WPM-Nonce'     => $nonce,
 				'X-DW-WPM-Signature' => $signature,

@@ -329,7 +329,10 @@ class DW_WPM_Agent_REST_Controller {
 			'timestamp'            => gmdate( 'c' ),
 		);
 
-		return new WP_REST_Response( $payload, 200 );
+		$response = new WP_REST_Response( $payload, 200 );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+		$response->header( 'Pragma', 'no-cache' );
+		return $response;
 	}
 
 	/**
