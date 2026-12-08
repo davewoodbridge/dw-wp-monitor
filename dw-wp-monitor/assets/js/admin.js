@@ -196,6 +196,59 @@
 			return;
 		}
 
+		// Create Backup Now
+		btn = e.target.closest('.dw-action-run-backup');
+		if (btn) {
+			var bSiteName = btn.dataset.siteName || 'this site';
+			setBtnBusy(btn, 'Backing up...');
+			showToast('Creating on-server backup on ' + bSiteName + '...', 'info');
+			ajaxPost('dw_wpm_run_backup', { site_id: btn.dataset.siteId })
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Done', res.success ? 'success' : 'error');
+					if (res.success) {
+						loadBackupsList(btn.dataset.siteId);
+					}
+				})
+				.catch(function () {
+					showToast('Backup request failed or timed out.', 'error');
+				})
+				.finally(function () {
+					resetBtn(btn);
+				});
+			return;
+		}
+
+		// Refresh Backups List
+		btn = e.target.closest('.dw-action-refresh-backups');
+		if (btn) {
+			loadBackupsList(btn.dataset.siteId);
+			return;
+		}
+
+		// Delete a specific backup snapshot
+		btn = e.target.closest('.dw-action-delete-backup');
+		if (btn) {
+			var fname = btn.dataset.filename;
+			if (!window.confirm('Delete backup "' + fname + '" from the remote server?')) {
+				return;
+			}
+			setBtnBusy(btn, 'Deleting...');
+			ajaxPost('dw_wpm_delete_backup', { site_id: btn.dataset.siteId, filename: fname })
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Deleted', res.success ? 'success' : 'error');
+					if (res.success) {
+						loadBackupsList(btn.dataset.siteId);
+					} else {
+						resetBtn(btn);
+					}
+				})
+				.catch(function () {
+					showToast('Failed to delete backup.', 'error');
+					resetBtn(btn);
+				});
+			return;
+		}
+
 		// Send Monthly Client PDF Report now
 		btn = e.target.closest('.dw-action-send-report');
 		if (btn) {
@@ -244,6 +297,9 @@
 			}
 
 			var confirmLines = ['Update ' + queue.length + ' item(s) on ' + siteName + '?'];
+			if (dwWpm.backupBeforeUpdate) {
+				confirmLines.push('\n(A fresh DB + Themes + Config backup will be created first.)');
+			}
 			if (plugins.length) {
 				confirmLines.push('\nPlugins (' + plugins.length + '): ' + plugins.map(function (p) { return p.name; }).join(', '));
 			}
@@ -254,12 +310,29 @@
 				return;
 			}
 
-			setBtnBusy(btn, 'Updating (0/' + queue.length + ')...');
+			setBtnBusy(btn, dwWpm.backupBeforeUpdate ? 'Backing up...' : ('Updating (0/' + queue.length + ')...'));
 			var succeeded = 0;
 			var failed = 0;
 			var halted = false;
 
 			var chain = Promise.resolve();
+			if (dwWpm.backupBeforeUpdate) {
+				chain = chain.then(function () {
+					return ajaxPost('dw_wpm_run_backup', { site_id: siteId })
+						.then(function (res) {
+							if (res.success) {
+								showToast(res.data && res.data.message ? res.data.message : 'Pre-update backup created.', 'info');
+							} else {
+								halted = true;
+								showToast('HALTED: Pre-update backup failed — ' + (res.data && res.data.message ? res.data.message : 'Error'), 'error');
+							}
+						})
+						.catch(function () {
+							halted = true;
+							showToast('HALTED: Pre-update backup request failed.', 'error');
+						});
+				});
+			}
 			queue.forEach(function (item, idx) {
 				chain = chain.then(function () {
 					if (halted) {
@@ -511,5 +584,85 @@
 					resetBtn(testEmailBtn);
 				});
 		});
+	}
+
+	// Load on-server backups list on Site Detail page
+	function loadBackupsList(siteId) {
+		var container = document.getElementById('dw-wpm-backups-list');
+		var storageEl = document.getElementById('dw-wpm-backup-storage');
+		if (!container || !siteId) {
+			return;
+		}
+		container.innerHTML = '<p class="dw-muted" style="margin:0;">Loading on-server backups...</p>';
+
+		ajaxPost('dw_wpm_list_backups', { site_id: siteId })
+			.then(function (res) {
+				if (!res.success) {
+					if (storageEl) {
+						storageEl.textContent = 'Unavailable';
+					}
+					container.innerHTML = '<p class="dw-muted" style="margin:0;">' + (res.data && res.data.message ? res.data.message : 'Could not load backups.') + '</p>';
+					return;
+				}
+				if (storageEl) {
+					storageEl.innerHTML = res.data.above_webroot
+						? '<span class="dw-badge dw-badge-green">Above Webroot (Private)</span>'
+						: '<span class="dw-badge dw-badge-amber">Protected wp-content Folder</span>';
+				}
+				var list = res.data.backups || [];
+				if (!list.length) {
+					container.innerHTML = '<p class="dw-muted" style="margin:0;">No backups stored on this server yet. Click "Create Backup Now" to take your first snapshot.</p>';
+					return;
+				}
+				var table = document.createElement('table');
+				table.className = 'dw-wpm-table';
+				table.innerHTML = '<thead><tr><th>Snapshot File</th><th>Created (UTC)</th><th>Size</th><th class="dw-col-actions">Actions</th></tr></thead><tbody></tbody>';
+				var tbody = table.querySelector('tbody');
+				list.forEach(function (b) {
+					var tr = document.createElement('tr');
+					var td1 = document.createElement('td');
+					td1.innerHTML = '<code></code>';
+					td1.querySelector('code').textContent = b.filename;
+
+					var td2 = document.createElement('td');
+					td2.textContent = b.created_at;
+
+					var td3 = document.createElement('td');
+					td3.textContent = b.size_human;
+
+					var td4 = document.createElement('td');
+					td4.className = 'dw-col-actions';
+
+					var dl = document.createElement('a');
+					dl.className = 'button button-small';
+					dl.href = b.download_url;
+					dl.textContent = 'Download';
+					td4.appendChild(dl);
+
+					var del = document.createElement('button');
+					del.type = 'button';
+					del.className = 'button button-small button-link-delete dw-action-delete-backup';
+					del.dataset.siteId = siteId;
+					del.dataset.filename = b.filename;
+					del.textContent = 'Delete';
+					td4.appendChild(del);
+
+					tr.appendChild(td1);
+					tr.appendChild(td2);
+					tr.appendChild(td3);
+					tr.appendChild(td4);
+					tbody.appendChild(tr);
+				});
+				container.innerHTML = '';
+				container.appendChild(table);
+			})
+			.catch(function () {
+				container.innerHTML = '<p class="dw-muted" style="margin:0;">Could not load backups from remote site.</p>';
+			});
+	}
+
+	var backupsCard = document.getElementById('backups');
+	if (backupsCard && backupsCard.dataset.backupsSiteId) {
+		loadBackupsList(backupsCard.dataset.backupsSiteId);
 	}
 })();

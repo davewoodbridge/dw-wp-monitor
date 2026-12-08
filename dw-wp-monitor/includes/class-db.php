@@ -86,6 +86,8 @@ class DW_WPM_DB {
 			report_enabled TINYINT(1) NOT NULL DEFAULT 0,
 			report_emails TEXT NULL,
 			report_last_sent_at DATETIME NULL,
+			last_backup_at DATETIME NULL,
+			last_backup_size BIGINT UNSIGNED NOT NULL DEFAULT 0,
 			is_active TINYINT(1) NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

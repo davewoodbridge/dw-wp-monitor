@@ -24,6 +24,7 @@ foreach ( $tables as $table ) {
 delete_option( 'dw_wpm_settings' );
 delete_option( 'dw_wpm_db_version' );
 delete_option( 'dw_wpm_pagespeed_queue' );
+delete_option( 'dw_wpm_backup_queue' );
 
 $hooks = array(
 	'dw_wpm_cron_uptime',
@@ -32,6 +33,8 @@ $hooks = array(
 	'dw_wpm_cron_pagespeed_worker',
 	'dw_wpm_cron_prune',
 	'dw_wpm_cron_monthly_reports',
+	'dw_wpm_cron_backups_weekly',
+	'dw_wpm_cron_backups_worker',
 );
 foreach ( $hooks as $hook ) {
 	wp_clear_scheduled_hook( $hook );

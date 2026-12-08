@@ -82,6 +82,7 @@ foreach ( $themes as $t ) {
 			);
 			?>
 			<a href="<?php echo esc_url( $pdf_mtd_url ); ?>" target="_blank" rel="noopener noreferrer" class="button button-secondary"><?php esc_html_e( 'Preview PDF Report', 'dw-wp-monitor' ); ?></a>
+			<button type="button" class="button button-secondary dw-action-run-backup" data-site-id="<?php echo (int) $site->id; ?>" data-site-name="<?php echo esc_attr( $site->name ); ?>"><?php esc_html_e( 'Backup Now', 'dw-wp-monitor' ); ?></button>
 			<button type="button" class="button button-secondary dw-action-ping" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Ping Now', 'dw-wp-monitor' ); ?></button>
 			<button type="button" class="button button-secondary dw-action-sync" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Sync Telemetry', 'dw-wp-monitor' ); ?></button>
 			<button type="button" class="button button-primary dw-action-pagespeed" data-site-id="<?php echo (int) $site->id; ?>" data-reload="1"><?php esc_html_e( 'Run PageSpeed Now', 'dw-wp-monitor' ); ?></button>
@@ -153,6 +154,39 @@ foreach ( $themes as $t ) {
 			<span class="dw-kpi-meta">
 				<?php echo $site->ps_last_run_at ? esc_html( 'Last run: ' . $site->ps_last_run_at . ' UTC' ) : esc_html__( 'Never run', 'dw-wp-monitor' ); ?>
 			</span>
+		</div>
+	</div>
+
+	<!-- On-Server Backups Card -->
+	<div class="dw-wpm-card" id="backups" data-backups-site-id="<?php echo (int) $site->id; ?>">
+		<div class="dw-card-header">
+			<h2><?php esc_html_e( 'On-Server Backups (Database + Themes + Config)', 'dw-wp-monitor' ); ?></h2>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;">
+				<button type="button" class="button button-secondary dw-action-refresh-backups" data-site-id="<?php echo (int) $site->id; ?>"><?php esc_html_e( 'Refresh List', 'dw-wp-monitor' ); ?></button>
+				<button type="button" class="button button-primary dw-action-run-backup" data-site-id="<?php echo (int) $site->id; ?>" data-site-name="<?php echo esc_attr( $site->name ); ?>"><?php esc_html_e( 'Create Backup Now', 'dw-wp-monitor' ); ?></button>
+			</div>
+		</div>
+		<div class="dw-env-grid" style="margin-bottom: 12px;">
+			<div><strong><?php esc_html_e( 'Last Backup:', 'dw-wp-monitor' ); ?></strong>
+				<?php
+				if ( ! empty( $site->last_backup_at ) ) {
+					echo esc_html( $site->last_backup_at . ' UTC (' . size_format( (int) $site->last_backup_size, 1 ) . ')' );
+				} else {
+					echo '<span class="dw-muted">' . esc_html__( 'None recorded yet', 'dw-wp-monitor' ) . '</span>';
+				}
+				?>
+			</div>
+			<div><strong><?php esc_html_e( 'Includes:', 'dw-wp-monitor' ); ?></strong>
+				<?php echo ! empty( $settings['backups_include_plugins'] ) ? esc_html__( 'Database, Themes, Config, Plugins (no uploads)', 'dw-wp-monitor' ) : esc_html__( 'Database, Themes, Config (no uploads/plugins)', 'dw-wp-monitor' ); ?>
+			</div>
+			<div><strong><?php esc_html_e( 'Storage:', 'dw-wp-monitor' ); ?></strong> <span id="dw-wpm-backup-storage" class="dw-muted"><?php esc_html_e( 'Loading...', 'dw-wp-monitor' ); ?></span></div>
+		</div>
+		<div id="dw-wpm-backups-list">
+			<?php if ( '' === $agent_version || version_compare( $agent_version, '1.2.0', '<' ) ) : ?>
+				<p class="dw-muted" style="margin:0;"><?php esc_html_e( 'Update DW WP Monitor Agent on this site to v1.2.0+ to enable on-server backups.', 'dw-wp-monitor' ); ?></p>
+			<?php else : ?>
+				<p class="dw-muted" style="margin:0;"><?php esc_html_e( 'Loading on-server backups...', 'dw-wp-monitor' ); ?></p>
+			<?php endif; ?>
 		</div>
 	</div>
 

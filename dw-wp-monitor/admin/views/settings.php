@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 $next_uptime    = wp_next_scheduled( 'dw_wpm_cron_uptime' );
 $next_sync      = wp_next_scheduled( 'dw_wpm_cron_sync' );
 $next_pagespeed = wp_next_scheduled( 'dw_wpm_cron_pagespeed_weekly' );
+$next_backup    = wp_next_scheduled( 'dw_wpm_cron_backups_weekly' );
 ?>
 <div class="wrap dw-wpm-wrap">
 	<h1><?php esc_html_e( 'DW WP Monitor Settings', 'dw-wp-monitor' ); ?></h1>
@@ -250,6 +251,62 @@ $next_pagespeed = wp_next_scheduled( 'dw_wpm_cron_pagespeed_weekly' );
 				<tr>
 					<th scope="row"><label for="reports_footer_note"><?php esc_html_e( 'PDF & Email Footer Note', 'dw-wp-monitor' ); ?></label></th>
 					<td><input type="text" id="reports_footer_note" name="reports_footer_note" value="<?php echo esc_attr( $settings['reports_footer_note'] ); ?>" class="large-text" /></td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- On-Server Backups -->
+		<div class="dw-wpm-card">
+			<h2><?php esc_html_e( 'On-Server Backups (Database + Themes + Config)', 'dw-wp-monitor' ); ?></h2>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Enable Weekly Backups', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="backups_enabled" value="1" <?php checked( ! empty( $settings['backups_enabled'] ) ); ?> />
+							<?php esc_html_e( 'Run a staggered weekly on-server backup across all active sites (always skips wp-content/uploads)', 'dw-wp-monitor' ); ?>
+						</label>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="backups_day"><?php esc_html_e( 'Weekly Backup Day (03:00 UTC)', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<select name="backups_day" id="backups_day">
+							<?php foreach ( array( 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday' ) as $day ) : ?>
+								<option value="<?php echo esc_attr( $day ); ?>" <?php selected( $settings['backups_day'], $day ); ?>><?php echo esc_html( ucfirst( $day ) ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<?php if ( $next_backup ) : ?>
+							<p class="description"><?php echo esc_html( 'Next weekly backup: ' . gmdate( 'Y-m-d H:i:s', $next_backup ) . ' UTC' ); ?></p>
+						<?php endif; ?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Backup Before Update All', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="backups_before_update" value="1" <?php checked( ! empty( $settings['backups_before_update'] ) ); ?> />
+							<?php esc_html_e( 'Automatically create a quick snapshot before running "Update All" on a site', 'dw-wp-monitor' ); ?>
+						</label>
+						<p class="description"><?php esc_html_e( 'If the pre-update snapshot fails, updates are halted automatically so you stay protected.', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Include Plugins Folder', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="backups_include_plugins" value="1" <?php checked( ! empty( $settings['backups_include_plugins'] ) ); ?> />
+							<?php esc_html_e( 'Also include wp-content/plugins/ in backup zips (off by default for speed)', 'dw-wp-monitor' ); ?>
+						</label>
+						<p class="description"><?php esc_html_e( 'Leave unchecked for fast 2–8s snapshots of Database + Themes + wp-config.php/.htaccess. Enable if you want exact plugin files included too.', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="backups_retention_count"><?php esc_html_e( 'Snapshots to Keep Per Site', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="number" id="backups_retention_count" name="backups_retention_count" min="1" max="20" value="<?php echo (int) $settings['backups_retention_count']; ?>" class="small-text" />
+						<p class="description"><?php esc_html_e( 'Older backup zips on each site are automatically deleted after a new snapshot completes.', 'dw-wp-monitor' ); ?></p>
+					</td>
 				</tr>
 			</table>
 		</div>

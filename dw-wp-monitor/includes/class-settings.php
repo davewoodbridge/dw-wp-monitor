@@ -43,6 +43,11 @@ class DW_WPM_Settings {
 			'reports_sender_name'       => 'Dave Woodbridge',
 			'reports_sender_website'    => 'davewoodbridge.com',
 			'reports_footer_note'       => 'Questions about this report or upcoming site improvements? Simply reply to this email.',
+			'backups_enabled'           => true,
+			'backups_day'               => 'sunday',
+			'backups_include_plugins'   => false,
+			'backups_retention_count'   => 4,
+			'backups_before_update'     => false,
 		);
 	}
 
@@ -116,6 +121,11 @@ class DW_WPM_Settings {
 			$ps_day = 'monday';
 		}
 
+		$backup_day = isset( $raw['backups_day'] ) ? sanitize_key( $raw['backups_day'] ) : 'sunday';
+		if ( ! in_array( $backup_day, $allowed_days, true ) ) {
+			$backup_day = 'sunday';
+		}
+
 		// Sanitize comma-separated email list.
 		$emails_raw = isset( $raw['alerts_email_to'] ) ? (string) $raw['alerts_email_to'] : '';
 		$emails     = array();
@@ -152,6 +162,11 @@ class DW_WPM_Settings {
 			'reports_sender_name'       => isset( $raw['reports_sender_name'] ) ? sanitize_text_field( $raw['reports_sender_name'] ) : $defaults['reports_sender_name'],
 			'reports_sender_website'    => isset( $raw['reports_sender_website'] ) ? sanitize_text_field( $raw['reports_sender_website'] ) : $defaults['reports_sender_website'],
 			'reports_footer_note'       => isset( $raw['reports_footer_note'] ) ? sanitize_text_field( $raw['reports_footer_note'] ) : $defaults['reports_footer_note'],
+			'backups_enabled'           => ! empty( $raw['backups_enabled'] ),
+			'backups_day'               => $backup_day,
+			'backups_include_plugins'   => ! empty( $raw['backups_include_plugins'] ),
+			'backups_retention_count'   => max( 1, min( 20, isset( $raw['backups_retention_count'] ) ? (int) $raw['backups_retention_count'] : 4 ) ),
+			'backups_before_update'     => ! empty( $raw['backups_before_update'] ),
 		);
 
 		update_option( self::OPTION_KEY, $clean, false );

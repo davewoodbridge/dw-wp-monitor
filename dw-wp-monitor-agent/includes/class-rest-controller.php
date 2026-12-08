@@ -68,6 +68,60 @@ class DW_WPM_Agent_REST_Controller {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/backup',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_create_backup' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/backups',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'handle_list_backups' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/backup-delete',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_delete_backup' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+				'args'                => array(
+					'filename' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_file_name',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/backup-download',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'handle_download_backup' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+				'args'                => array(
+					'filename' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_file_name',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -528,5 +582,88 @@ class DW_WPM_Agent_REST_Controller {
 			),
 			200
 		);
+	}
+
+	/**
+	 * Handle POST /backup — create a lightweight on-server snapshot.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_create_backup( WP_REST_Request $request ) {
+		$include_plugins = (bool) $request->get_param( 'include_plugins' );
+		$max_keep        = $request->get_param( 'max_keep' ) ? (int) $request->get_param( 'max_keep' ) : 4;
+
+		$result = DW_WPM_Agent_Backup::create_backup( $include_plugins, $max_keep );
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => $result->get_error_message(),
+				),
+				200
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'backup'  => $result,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Handle GET /backups — list existing snapshots on this site.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_list_backups() {
+		$list = DW_WPM_Agent_Backup::list_backups();
+		if ( is_wp_error( $list ) ) {
+			return $list;
+		}
+		return new WP_REST_Response( $list, 200 );
+	}
+
+	/**
+	 * Handle POST /backup-delete — remove a snapshot.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function handle_delete_backup( WP_REST_Request $request ) {
+		$filename = (string) $request->get_param( 'filename' );
+		$res      = DW_WPM_Agent_Backup::delete_backup( $filename );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		return new WP_REST_Response( array( 'success' => true ), 200 );
+	}
+
+	/**
+	 * Handle GET /backup-download — stream a backup zip over the authenticated REST connection.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_Error|void
+	 */
+	public function handle_download_backup( WP_REST_Request $request ) {
+		$filename = (string) $request->get_param( 'filename' );
+		$path     = DW_WPM_Agent_Backup::resolve_backup_file( $filename );
+		if ( is_wp_error( $path ) ) {
+			return $path;
+		}
+
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
+
+		nocache_headers();
+		header( 'Content-Type: application/zip' );
+		header( 'Content-Disposition: attachment; filename="' . basename( $path ) . '"' );
+		header( 'Content-Length: ' . filesize( $path ) );
+		readfile( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
+		exit;
 	}
 }

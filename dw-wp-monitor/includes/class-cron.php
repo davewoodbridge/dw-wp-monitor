@@ -21,6 +21,8 @@ class DW_WPM_Cron {
 		add_action( 'dw_wpm_cron_pagespeed_worker', array( 'DW_WPM_PageSpeed', 'process_next_in_queue' ) );
 		add_action( 'dw_wpm_cron_prune', array( 'DW_WPM_DB', 'prune_logs' ) );
 		add_action( 'dw_wpm_cron_monthly_reports', array( 'DW_WPM_Monthly_Report', 'maybe_send_scheduled_reports' ) );
+		add_action( 'dw_wpm_cron_backups_weekly', array( 'DW_WPM_Backup_Manager', 'start_weekly_queue' ) );
+		add_action( 'dw_wpm_cron_backups_worker', array( 'DW_WPM_Backup_Manager', 'process_next_in_queue' ) );
 	}
 
 	/**
@@ -119,6 +121,18 @@ class DW_WPM_Cron {
 				wp_schedule_event( $next_morning ? $next_morning : ( time() + HOUR_IN_SECONDS ), 'daily', 'dw_wpm_cron_monthly_reports' );
 			}
 		}
+
+		// 6. Weekly staggered on-server backups.
+		if ( DW_WPM_Settings::get( 'backups_enabled', true ) ) {
+			if ( ! wp_next_scheduled( 'dw_wpm_cron_backups_weekly' ) ) {
+				$b_day   = (string) DW_WPM_Settings::get( 'backups_day', 'sunday' );
+				$next_ts = strtotime( 'next ' . $b_day . ' 03:00:00 UTC' );
+				if ( ! $next_ts ) {
+					$next_ts = time() + WEEK_IN_SECONDS;
+				}
+				wp_schedule_event( $next_ts, 'weekly', 'dw_wpm_cron_backups_weekly' );
+			}
+		}
 	}
 
 	/**
@@ -132,6 +146,8 @@ class DW_WPM_Cron {
 			'dw_wpm_cron_pagespeed_worker',
 			'dw_wpm_cron_prune',
 			'dw_wpm_cron_monthly_reports',
+			'dw_wpm_cron_backups_weekly',
+			'dw_wpm_cron_backups_worker',
 		);
 		foreach ( $hooks as $hook ) {
 			wp_clear_scheduled_hook( $hook );
