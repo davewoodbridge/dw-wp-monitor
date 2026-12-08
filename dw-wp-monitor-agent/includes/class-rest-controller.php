@@ -71,6 +71,16 @@ class DW_WPM_Agent_REST_Controller {
 
 		register_rest_route(
 			self::REST_NAMESPACE,
+			'/update-core',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_update_core' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
 			'/backup',
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -169,6 +179,7 @@ class DW_WPM_Agent_REST_Controller {
 			wp_clean_plugins_cache( true );
 			wp_clean_themes_cache( true );
 			delete_site_transient( 'dw_wpm_github_release_agent' );
+			delete_site_transient( 'update_core' );
 			delete_site_transient( 'update_plugins' );
 			delete_site_transient( 'update_themes' );
 			wp_version_check( array(), true );
@@ -627,6 +638,121 @@ class DW_WPM_Agent_REST_Controller {
 			array(
 				'success'     => true,
 				'stylesheet'  => $stylesheet,
+				'old_version' => $old_version,
+				'new_version' => $new_version,
+				'messages'    => $skin->messages,
+				'error'       => '',
+			),
+			200
+		);
+	}
+
+	/**
+	 * Handle POST /update-core — remotely upgrade WordPress core.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function handle_update_core() {
+		if ( ! function_exists( 'request_filesystem_credentials' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		if ( ! function_exists( 'get_core_updates' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/update.php';
+		}
+		if ( ! function_exists( 'got_mod_rewrite' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/misc.php';
+		}
+		if ( ! class_exists( 'Core_Upgrader' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		}
+
+		$old_version = (string) get_bloginfo( 'version' );
+
+		// Refresh core update transient so we have the latest offer.
+		delete_site_transient( 'update_core' );
+		wp_version_check( array(), true );
+
+		$updates = get_core_updates();
+		$offer   = null;
+		if ( is_array( $updates ) ) {
+			foreach ( $updates as $item ) {
+				if ( isset( $item->response ) && 'upgrade' === $item->response ) {
+					$offer = $item;
+					break;
+				}
+			}
+		}
+
+		if ( ! $offer ) {
+			return new WP_REST_Response(
+				array(
+					'success'            => true,
+					'already_up_to_date' => true,
+					'old_version'        => $old_version,
+					'new_version'        => $old_version,
+					'messages'           => array( __( 'WordPress is already at the latest version.', 'dw-wp-monitor-agent' ) ),
+					'error'              => '',
+				),
+				200
+			);
+		}
+
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
+		$skin     = new DW_WPM_Agent_Upgrader_Skin();
+		$upgrader = new Core_Upgrader( $skin );
+		$result   = $upgrader->upgrade( $offer );
+
+		// Read the actual on-disk WordPress version after upgrade.
+		$new_version  = $old_version;
+		$version_file = ABSPATH . WPINC . '/version.php';
+		if ( file_exists( $version_file ) ) {
+			$wp_version = '';
+			include $version_file; // phpcs:ignore WordPressVIPMinimum.Files.IncludingFile.UsingVariable
+			if ( '' !== $wp_version ) {
+				$new_version = (string) $wp_version;
+			}
+		}
+
+		if ( is_wp_error( $result ) ) {
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $result->get_error_message(),
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		if ( false === $result || ! empty( $skin->errors ) ) {
+			$err = ! empty( $skin->errors )
+				? implode( '; ', $skin->errors )
+				: __( 'WordPress core update failed (filesystem permissions or package unavailable).', 'dw-wp-monitor-agent' );
+
+			return new WP_REST_Response(
+				array(
+					'success'     => false,
+					'old_version' => $old_version,
+					'new_version' => $new_version,
+					'error'       => $err,
+					'messages'    => $skin->messages,
+				),
+				200
+			);
+		}
+
+		// Force-refresh core update transient.
+		delete_site_transient( 'update_core' );
+		wp_version_check( array(), true );
+
+		return new WP_REST_Response(
+			array(
+				'success'     => true,
 				'old_version' => $old_version,
 				'new_version' => $new_version,
 				'messages'    => $skin->messages,

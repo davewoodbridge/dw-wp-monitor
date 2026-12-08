@@ -309,9 +309,9 @@ $ps_badge_class = static function ( $score ) {
 											<?php if ( ! empty( $site->wp_version ) ) : ?>
 												<span>WP <?php echo esc_html( $site->wp_version ); ?></span>
 												<?php if ( (int) $site->wp_update_available === 1 ) : ?>
-													<span class="dw-badge dw-badge-amber" title="<?php echo esc_attr( 'Latest: ' . $site->wp_latest_version ); ?>">
+													<a href="<?php echo esc_url( $detail_url . '#wp-core' ); ?>" class="dw-badge dw-badge-amber dw-badge-link" title="<?php echo esc_attr( 'Update WordPress to ' . $site->wp_latest_version ); ?>">
 														&rarr; <?php echo esc_html( $site->wp_latest_version ); ?>
-													</span>
+													</a>
 												<?php endif; ?>
 											<?php else : ?>
 												<span class="dw-muted"><?php esc_html_e( 'Not synced', 'dw-wp-monitor' ); ?></span>

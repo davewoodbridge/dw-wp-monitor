@@ -34,6 +34,7 @@ class DW_WPM_Admin {
 		add_action( 'wp_ajax_dw_wpm_run_pagespeed', array( $this, 'ajax_run_pagespeed' ) );
 		add_action( 'wp_ajax_dw_wpm_update_plugin', array( $this, 'ajax_update_plugin' ) );
 		add_action( 'wp_ajax_dw_wpm_update_theme', array( $this, 'ajax_update_theme' ) );
+		add_action( 'wp_ajax_dw_wpm_update_core', array( $this, 'ajax_update_core' ) );
 		add_action( 'wp_ajax_dw_wpm_dismiss_ps_flag', array( $this, 'ajax_dismiss_ps_flag' ) );
 		add_action( 'wp_ajax_dw_wpm_send_test_email', array( $this, 'ajax_send_test_email' ) );
 		add_action( 'wp_ajax_dw_wpm_send_report', array( $this, 'ajax_send_report' ) );
@@ -619,6 +620,49 @@ class DW_WPM_Admin {
 				'message'     => sprintf(
 					'Updated theme %s (%s -> %s). %s',
 					$stylesheet,
+					isset( $res['old_version'] ) ? $res['old_version'] : '?',
+					isset( $res['new_version'] ) ? $res['new_version'] : '?',
+					$health_note
+				),
+				'new_version' => isset( $res['new_version'] ) ? $res['new_version'] : '',
+				'healthy'     => ! empty( $res['post_update_healthy'] ),
+			)
+		);
+	}
+
+	/**
+	 * AJAX: Remotely update WordPress core on a child site.
+	 */
+	public function ajax_update_core() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Agent_Client::update_core( $site );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		if ( empty( $res['success'] ) ) {
+			wp_send_json_error(
+				array(
+					'message' => ! empty( $res['error'] ) ? $res['error'] : __( 'WordPress core update failed.', 'dw-wp-monitor' ),
+				)
+			);
+		}
+
+		$health_note = ! empty( $res['post_update_healthy'] )
+			? sprintf( 'Site healthy (HTTP %d).', (int) $res['post_update_http_code'] )
+			: sprintf( 'WARNING: Site returned HTTP %d after core update!', (int) $res['post_update_http_code'] );
+
+		wp_send_json_success(
+			array(
+				'message'     => sprintf(
+					'Updated WordPress core on %s (%s -> %s). %s',
+					$site->name,
 					isset( $res['old_version'] ) ? $res['old_version'] : '?',
 					isset( $res['new_version'] ) ? $res['new_version'] : '?',
 					$health_note

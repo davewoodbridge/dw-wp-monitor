@@ -96,13 +96,16 @@ class DW_WPM_PDF_Report {
 
 		// KPI 2: Updates Completed.
 		$upd_total = (int) $r['updates_summary']['total'];
-		$upd_sub   = sprintf(
-			'%d plugin%s  |  %d theme%s',
-			(int) $r['updates_summary']['plugins'],
-			1 === (int) $r['updates_summary']['plugins'] ? '' : 's',
-			(int) $r['updates_summary']['themes'],
-			1 === (int) $r['updates_summary']['themes'] ? '' : 's'
-		);
+		$upd_core  = isset( $r['updates_summary']['core'] ) ? (int) $r['updates_summary']['core'] : 0;
+		$upd_sub   = $upd_core > 0
+			? sprintf( '%d core  |  %d plug  |  %d thm', $upd_core, (int) $r['updates_summary']['plugins'], (int) $r['updates_summary']['themes'] )
+			: sprintf(
+				'%d plugin%s  |  %d theme%s',
+				(int) $r['updates_summary']['plugins'],
+				1 === (int) $r['updates_summary']['plugins'] ? '' : 's',
+				(int) $r['updates_summary']['themes'],
+				1 === (int) $r['updates_summary']['themes'] ? '' : 's'
+			);
 		$this->draw_kpi_card( 36 + ( $card_w + $gap ), $card_y, $card_w, $card_h, 'UPDATES COMPLETED', (string) $upd_total, $upd_sub, $c_accent );
 
 		// KPI 3: Mobile PageSpeed.
@@ -297,8 +300,19 @@ class DW_WPM_PDF_Report {
 				$this->text( 58, $ty, $item['date'], 8, false, $c_muted );
 
 				// Type pill.
-				$type_bg  = ( 'THEME' === $item['type'] ) ? '#EDE9FE' : ( 'UPTIME' === $item['type'] ? $c_warn_bg : $c_success_bg );
-				$type_txt = ( 'THEME' === $item['type'] ) ? '#5B21B6' : ( 'UPTIME' === $item['type'] ? $c_warn_txt : $c_success_txt );
+				if ( 'CORE' === $item['type'] ) {
+					$type_bg  = '#DBEAFE';
+					$type_txt = '#1E40AF';
+				} elseif ( 'THEME' === $item['type'] ) {
+					$type_bg  = '#EDE9FE';
+					$type_txt = '#5B21B6';
+				} elseif ( 'UPTIME' === $item['type'] ) {
+					$type_bg  = $c_warn_bg;
+					$type_txt = $c_warn_txt;
+				} else {
+					$type_bg  = $c_success_bg;
+					$type_txt = $c_success_txt;
+				}
 				$this->pill( 126, $row_y + 6, $item['type'], $type_bg, $type_txt, 6.8 );
 
 				$this->text( 194, $ty, $this->truncate( $item['summary'], 56 ), 8.2, false, $c_text );

@@ -377,6 +377,66 @@
 			return;
 		}
 
+		// Update WordPress Core (separate explicit action with optional pre-update backup)
+		btn = e.target.closest('.dw-action-update-core');
+		if (btn) {
+			var cSiteId = btn.dataset.siteId;
+			var cSiteName = btn.dataset.siteName || 'this site';
+			var cCur = btn.dataset.currentVer || '?';
+			var cNew = btn.dataset.targetVer || 'latest';
+			var msg = 'Update WordPress Core on ' + cSiteName + ' from ' + cCur + ' to ' + cNew + '?\n\nRecommended: update plugins/themes first and verify you have a fresh backup.';
+			if (dwWpm.backupBeforeUpdate) {
+				msg += '\n(A fresh DB + Themes + Config backup will be created automatically first.)';
+			}
+			if (!window.confirm(msg)) {
+				return;
+			}
+
+			setBtnBusy(btn, dwWpm.backupBeforeUpdate ? 'Backing up...' : 'Updating WordPress Core...');
+			var coreChain = Promise.resolve(true);
+
+			if (dwWpm.backupBeforeUpdate) {
+				coreChain = coreChain.then(function () {
+					return ajaxPost('dw_wpm_run_backup', { site_id: cSiteId })
+						.then(function (res) {
+							if (res.success) {
+								showToast(res.data && res.data.message ? res.data.message : 'Pre-update backup created.', 'info');
+								return true;
+							}
+							showToast('HALTED: Pre-update backup failed — ' + (res.data && res.data.message ? res.data.message : 'Error'), 'error');
+							return false;
+						})
+						.catch(function () {
+							showToast('HALTED: Pre-update backup request failed.', 'error');
+							return false;
+						});
+				});
+			}
+
+			coreChain.then(function (okToProceed) {
+				if (!okToProceed) {
+					resetBtn(btn);
+					return;
+				}
+				btn.textContent = 'Updating WordPress Core...';
+				showToast('Updating WordPress Core on ' + cSiteName + ' (this may take 15-45s)...', 'info');
+				ajaxPost('dw_wpm_update_core', { site_id: cSiteId })
+					.then(function (res) {
+						showToast(res.data && res.data.message ? res.data.message : 'Done', res.success ? 'success' : 'error');
+						if (res.success) {
+							setTimeout(function () { window.location.reload(); }, 1400);
+						} else {
+							resetBtn(btn);
+						}
+					})
+					.catch(function () {
+						showToast('WordPress core update request failed or timed out.', 'error');
+						resetBtn(btn);
+					});
+			});
+			return;
+		}
+
 		// Update single theme
 		btn = e.target.closest('.dw-action-update-theme');
 		if (btn) {

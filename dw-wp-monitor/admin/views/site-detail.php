@@ -252,8 +252,25 @@ foreach ( $themes as $t ) {
 		</div>
 	<?php endif; ?>
 
-	<div class="dw-wpm-card">
-		<h2><?php esc_html_e( 'Environment & Read-Only Indicators', 'dw-wp-monitor' ); ?></h2>
+	<div class="dw-wpm-card" id="wp-core">
+		<div class="dw-card-header">
+			<h2><?php esc_html_e( 'Environment & WordPress Core', 'dw-wp-monitor' ); ?></h2>
+			<?php if ( (int) $site->wp_update_available === 1 ) : ?>
+				<button type="button"
+					class="button button-primary dw-action-update-core"
+					data-site-id="<?php echo (int) $site->id; ?>"
+					data-site-name="<?php echo esc_attr( $site->name ); ?>"
+					data-current-ver="<?php echo esc_attr( $site->wp_version ); ?>"
+					data-target-ver="<?php echo esc_attr( $site->wp_latest_version ); ?>">
+					<?php echo esc_html( sprintf( 'Update WordPress Core (%s → %s)', $site->wp_version, $site->wp_latest_version ) ); ?>
+				</button>
+			<?php endif; ?>
+		</div>
+		<?php if ( (int) $site->wp_update_available === 1 && ( '' === $agent_version || version_compare( $agent_version, '1.4.0', '<' ) ) ) : ?>
+			<p class="dw-muted" style="margin-top:0;">
+				<?php esc_html_e( 'Note: Remote WordPress core updates require DW WP Monitor Agent v1.4.0+ on this site.', 'dw-wp-monitor' ); ?>
+			</p>
+		<?php endif; ?>
 		<div class="dw-env-grid">
 			<div><strong><?php esc_html_e( 'WordPress Core:', 'dw-wp-monitor' ); ?></strong>
 				<?php echo esc_html( $site->wp_version ? $site->wp_version : '—' ); ?>

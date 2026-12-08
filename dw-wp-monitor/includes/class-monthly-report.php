@@ -84,12 +84,22 @@ class DW_WPM_Monthly_Report {
 
 		$plugin_updates  = 0;
 		$theme_updates   = 0;
+		$core_updates    = 0;
 		$completed_items = array();
 
 		foreach ( $logs as $log ) {
 			$date_short = gmdate( 'M j', strtotime( $log->created_at . ' UTC' ) );
 
-			if ( 'plugin_updated' === $log->event_type ) {
+			if ( 'core_updated' === $log->event_type ) {
+				++$core_updates;
+				$completed_items[] = array(
+					'date'         => $date_short,
+					'type'         => 'CORE',
+					'summary'      => self::format_update_summary( $log->message ),
+					'ok'           => ( 'info' === $log->severity ),
+					'status_label' => ( 'info' === $log->severity ) ? 'Verified' : 'Check',
+				);
+			} elseif ( 'plugin_updated' === $log->event_type ) {
 				++$plugin_updates;
 				$completed_items[] = array(
 					'date'         => $date_short,
@@ -135,7 +145,8 @@ class DW_WPM_Monthly_Report {
 			'uptime'              => $uptime,
 			'pagespeed'           => $pagespeed,
 			'updates_summary'     => array(
-				'total'   => $plugin_updates + $theme_updates,
+				'total'   => $core_updates + $plugin_updates + $theme_updates,
+				'core'    => $core_updates,
 				'plugins' => $plugin_updates,
 				'themes'  => $theme_updates,
 			),
