@@ -163,8 +163,14 @@ class DW_WPM_Agent_REST_Controller {
 		}
 
 		// Force refresh of update transients when requested (default true on sync).
+		// Delete transients first so WordPress's 60-second throttle does not skip the check.
 		$force_refresh = ( '0' !== (string) $request->get_param( 'refresh' ) );
 		if ( $force_refresh ) {
+			wp_clean_plugins_cache( true );
+			wp_clean_themes_cache( true );
+			delete_site_transient( 'dw_wpm_github_release_agent' );
+			delete_site_transient( 'update_plugins' );
+			delete_site_transient( 'update_themes' );
 			wp_version_check( array(), true );
 			wp_update_plugins();
 			wp_update_themes();
@@ -419,6 +425,8 @@ class DW_WPM_Agent_REST_Controller {
 		$was_active  = is_plugin_active( $plugin_file );
 
 		// Refresh update transient so the upgrader has fresh download package URLs.
+		delete_site_transient( 'dw_wpm_github_release_agent' );
+		delete_site_transient( 'update_plugins' );
 		wp_update_plugins();
 
 		$skin     = new DW_WPM_Agent_Upgrader_Skin();
@@ -458,6 +466,25 @@ class DW_WPM_Agent_REST_Controller {
 		}
 
 		if ( false === $result || ! empty( $skin->errors ) ) {
+			$is_up_to_date = ( ! empty( $skin->errors ) && count( $skin->errors ) === 1 && 'up_to_date' === $skin->errors[0] );
+			if ( $is_up_to_date ) {
+				delete_site_transient( 'dw_wpm_github_release_agent' );
+				delete_site_transient( 'update_plugins' );
+				wp_update_plugins();
+
+				return new WP_REST_Response(
+					array(
+						'success'     => true,
+						'plugin'      => $plugin_file,
+						'old_version' => $old_version,
+						'new_version' => $new_version,
+						'messages'    => array( __( 'Plugin is already at the latest version.', 'dw-wp-monitor-agent' ) ),
+						'error'       => '',
+					),
+					200
+				);
+			}
+
 			$err = ! empty( $skin->errors )
 				? implode( '; ', $skin->errors )
 				: __( 'Plugin update failed (filesystem permissions or package unavailable).', 'dw-wp-monitor-agent' );
@@ -475,7 +502,9 @@ class DW_WPM_Agent_REST_Controller {
 			);
 		}
 
-		// Refresh update transient after successful update.
+		// Force-refresh update transient after successful update (bypassing WP's 60s throttle).
+		delete_site_transient( 'dw_wpm_github_release_agent' );
+		delete_site_transient( 'update_plugins' );
 		wp_update_plugins();
 
 		return new WP_REST_Response(
@@ -522,6 +551,7 @@ class DW_WPM_Agent_REST_Controller {
 		$old_version = (string) $theme->get( 'Version' );
 
 		// Refresh update transient so the upgrader has fresh download package URLs.
+		delete_site_transient( 'update_themes' );
 		wp_update_themes();
 
 		$skin     = new DW_WPM_Agent_Upgrader_Skin();
@@ -552,6 +582,24 @@ class DW_WPM_Agent_REST_Controller {
 		}
 
 		if ( false === $result || ! empty( $skin->errors ) ) {
+			$is_up_to_date = ( ! empty( $skin->errors ) && count( $skin->errors ) === 1 && 'up_to_date' === $skin->errors[0] );
+			if ( $is_up_to_date ) {
+				delete_site_transient( 'update_themes' );
+				wp_update_themes();
+
+				return new WP_REST_Response(
+					array(
+						'success'     => true,
+						'stylesheet'  => $stylesheet,
+						'old_version' => $old_version,
+						'new_version' => $new_version,
+						'messages'    => array( __( 'Theme is already at the latest version.', 'dw-wp-monitor-agent' ) ),
+						'error'       => '',
+					),
+					200
+				);
+			}
+
 			$err = ! empty( $skin->errors )
 				? implode( '; ', $skin->errors )
 				: __( 'Theme update failed (filesystem permissions or package unavailable).', 'dw-wp-monitor-agent' );
@@ -569,6 +617,7 @@ class DW_WPM_Agent_REST_Controller {
 			);
 		}
 
+		delete_site_transient( 'update_themes' );
 		wp_update_themes();
 
 		return new WP_REST_Response(

@@ -233,7 +233,13 @@ class DW_WPM_Agent_Client {
 			self::sync_site( $site );
 		} else {
 			$err = isset( $result['error'] ) ? $result['error'] : 'Unknown error';
-			DW_WPM_DB::log_activity( $site->id, 'plugin_update_error', 'error', 'Update failed for ' . $plugin_file . ': ' . $err );
+			if ( 'up_to_date' === trim( (string) $err ) ) {
+				$result['success'] = true;
+				DW_WPM_DB::log_activity( $site->id, 'plugin_updated', 'info', 'Plugin ' . $plugin_file . ' was already up to date; refreshed telemetry.' );
+				self::sync_site( $site );
+			} else {
+				DW_WPM_DB::log_activity( $site->id, 'plugin_update_error', 'error', 'Update failed for ' . $plugin_file . ': ' . $err );
+			}
 		}
 
 		return $result;
@@ -306,7 +312,13 @@ class DW_WPM_Agent_Client {
 			self::sync_site( $site );
 		} else {
 			$err = isset( $result['error'] ) ? $result['error'] : 'Unknown error';
-			DW_WPM_DB::log_activity( $site->id, 'theme_update_error', 'error', 'Update failed for theme ' . $stylesheet . ': ' . $err );
+			if ( 'up_to_date' === trim( (string) $err ) ) {
+				$result['success'] = true;
+				DW_WPM_DB::log_activity( $site->id, 'theme_updated', 'info', 'Theme ' . $stylesheet . ' was already up to date; refreshed telemetry.' );
+				self::sync_site( $site );
+			} else {
+				DW_WPM_DB::log_activity( $site->id, 'theme_update_error', 'error', 'Update failed for theme ' . $stylesheet . ': ' . $err );
+			}
 		}
 
 		return $result;
