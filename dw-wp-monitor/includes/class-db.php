@@ -88,6 +88,9 @@ class DW_WPM_DB {
 			report_last_sent_at DATETIME NULL,
 			last_backup_at DATETIME NULL,
 			last_backup_size BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			monitor_uptime TINYINT(1) NOT NULL DEFAULT 1,
+			monitor_sync TINYINT(1) NOT NULL DEFAULT 1,
+			monitor_pagespeed TINYINT(1) NOT NULL DEFAULT 1,
 			is_active TINYINT(1) NOT NULL DEFAULT 1,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,11 +142,20 @@ class DW_WPM_DB {
 			KEY site_created (site_id, created_at)
 		) {$charset_collate};";
 
+		$prev_db_ver = (string) get_option( 'dw_wpm_db_version', '' );
+
 		dbDelta( $sql_groups );
 		dbDelta( $sql_sites );
 		dbDelta( $sql_uptime );
 		dbDelta( $sql_pagespeed );
 		dbDelta( $sql_activity );
+
+		// Migrate previously paused sites (is_active = 0) so all three granular toggles start off.
+		if ( '' !== $prev_db_ver && version_compare( $prev_db_ver, '1.3.0', '<' ) ) {
+			$wpdb->query(
+				"UPDATE {$sites_table} SET monitor_uptime = 0, monitor_sync = 0, monitor_pagespeed = 0 WHERE is_active = 0" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			);
+		}
 
 		update_option( 'dw_wpm_db_version', DW_WPM_DB_VERSION, false );
 
@@ -292,15 +304,23 @@ class DW_WPM_DB {
 			}
 		}
 
+		$mon_uptime    = ! empty( $data['monitor_uptime'] ) ? 1 : 0;
+		$mon_sync      = ! empty( $data['monitor_sync'] ) ? 1 : 0;
+		$mon_pagespeed = ! empty( $data['monitor_pagespeed'] ) ? 1 : 0;
+		$is_active     = ( $mon_uptime || $mon_sync || $mon_pagespeed ) ? 1 : 0;
+
 		$fields = array(
-			'group_id'       => isset( $data['group_id'] ) ? (int) $data['group_id'] : 0,
-			'name'           => isset( $data['name'] ) ? sanitize_text_field( $data['name'] ) : '',
-			'url'            => $url,
-			'notes'          => isset( $data['notes'] ) ? sanitize_textarea_field( $data['notes'] ) : '',
-			'report_enabled' => ! empty( $data['report_enabled'] ) ? 1 : 0,
-			'report_emails'  => implode( ', ', $report_emails_clean ),
-			'is_active'      => ! empty( $data['is_active'] ) ? 1 : 0,
-			'updated_at'     => current_time( 'mysql', true ),
+			'group_id'          => isset( $data['group_id'] ) ? (int) $data['group_id'] : 0,
+			'name'              => isset( $data['name'] ) ? sanitize_text_field( $data['name'] ) : '',
+			'url'               => $url,
+			'notes'             => isset( $data['notes'] ) ? sanitize_textarea_field( $data['notes'] ) : '',
+			'report_enabled'    => ! empty( $data['report_enabled'] ) ? 1 : 0,
+			'report_emails'     => implode( ', ', $report_emails_clean ),
+			'monitor_uptime'    => $mon_uptime,
+			'monitor_sync'      => $mon_sync,
+			'monitor_pagespeed' => $mon_pagespeed,
+			'is_active'         => $is_active,
+			'updated_at'        => current_time( 'mysql', true ),
 		);
 
 		if ( ! empty( $data['api_key'] ) ) {
@@ -522,7 +542,9 @@ class DW_WPM_DB {
 		global $wpdb;
 		$table = self::table( 'sites' );
 		return (int) $wpdb->get_var(
-			"SELECT COUNT(*) FROM {$table} WHERE is_active = 1 AND (status = 'down' OR ps_flagged = 1)" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			"SELECT COUNT(*) FROM {$table}
+			 WHERE (monitor_uptime = 1 AND status = 'down')
+			    OR (monitor_pagespeed = 1 AND ps_flagged = 1)" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
 	}
 

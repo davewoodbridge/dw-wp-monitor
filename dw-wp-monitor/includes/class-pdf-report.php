@@ -81,11 +81,18 @@ class DW_WPM_PDF_Report {
 		$gap    = 12;
 
 		// KPI 1: Uptime.
-		$uptime_val = null !== $r['uptime']['uptime_pct'] ? number_format( (float) $r['uptime']['uptime_pct'], 2 ) . '%' : 'Monitored';
-		$uptime_sub = $r['uptime']['total'] > 0
-			? sprintf( 'Avg %d ms  |  %d checks', (int) $r['uptime']['avg_ms'], (int) $r['uptime']['total'] )
-			: 'Active monitoring enabled';
-		$this->draw_kpi_card( 36, $card_y, $card_w, $card_h, 'UPTIME', $uptime_val, $uptime_sub, $c_accent );
+		if ( empty( $r['monitor_uptime'] ) ) {
+			$uptime_val = 'Not Tracked';
+			$uptime_sub = 'Uptime pings disabled';
+			$uptime_col = $c_muted;
+		} else {
+			$uptime_val = null !== $r['uptime']['uptime_pct'] ? number_format( (float) $r['uptime']['uptime_pct'], 2 ) . '%' : 'Monitored';
+			$uptime_sub = $r['uptime']['total'] > 0
+				? sprintf( 'Avg %d ms  |  %d checks', (int) $r['uptime']['avg_ms'], (int) $r['uptime']['total'] )
+				: 'Active monitoring enabled';
+			$uptime_col = $c_accent;
+		}
+		$this->draw_kpi_card( 36, $card_y, $card_w, $card_h, 'UPTIME', $uptime_val, $uptime_sub, $uptime_col );
 
 		// KPI 2: Updates Completed.
 		$upd_total = (int) $r['updates_summary']['total'];
@@ -99,16 +106,22 @@ class DW_WPM_PDF_Report {
 		$this->draw_kpi_card( 36 + ( $card_w + $gap ), $card_y, $card_w, $card_h, 'UPDATES COMPLETED', (string) $upd_total, $upd_sub, $c_accent );
 
 		// KPI 3: Mobile PageSpeed.
-		$ps_m      = isset( $r['pagespeed']['mobile'] ) ? $r['pagespeed']['mobile'] : null;
-		$perf_val  = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . ' / 100' ) : 'Pending';
-		$perf_sub  = $ps_m
-			? sprintf(
-				'A11y %s  |  SEO %s',
-				null !== $ps_m->accessibility_score ? (int) $ps_m->accessibility_score : '-',
-				null !== $ps_m->seo_score ? (int) $ps_m->seo_score : '-'
-			)
-			: 'Weekly scan scheduled';
-		$perf_col  = ( $ps_m && null !== $ps_m->performance_score ) ? $this->score_color( (int) $ps_m->performance_score ) : $c_muted;
+		$ps_m = isset( $r['pagespeed']['mobile'] ) ? $r['pagespeed']['mobile'] : null;
+		if ( empty( $r['monitor_pagespeed'] ) ) {
+			$perf_val = 'Not Tracked';
+			$perf_sub = 'PageSpeed scans disabled';
+			$perf_col = $c_muted;
+		} else {
+			$perf_val = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . ' / 100' ) : 'Pending';
+			$perf_sub = $ps_m
+				? sprintf(
+					'A11y %s  |  SEO %s',
+					null !== $ps_m->accessibility_score ? (int) $ps_m->accessibility_score : '-',
+					null !== $ps_m->seo_score ? (int) $ps_m->seo_score : '-'
+				)
+				: 'Weekly scan scheduled';
+			$perf_col = ( $ps_m && null !== $ps_m->performance_score ) ? $this->score_color( (int) $ps_m->performance_score ) : $c_muted;
+		}
 		$this->draw_kpi_card( 36 + 2 * ( $card_w + $gap ), $card_y, $card_w, $card_h, 'PAGESPEED (MOBILE)', $perf_val, $perf_sub, $perf_col );
 
 		// KPI 4: Security & SSL.
@@ -187,7 +200,11 @@ class DW_WPM_PDF_Report {
 		$this->text( $rx + 14, $mid_y + 22, 'PageSpeed Insights (Mobile)', 10.5, true, $c_text );
 		$this->line( $rx + 14, $mid_y + 30, $rx + $mid_w - 14, $mid_y + 30, $c_border, 0.6 );
 
-		if ( $ps_m ) {
+		if ( empty( $r['monitor_pagespeed'] ) ) {
+			$this->text( $rx + 14, $mid_y + 68, 'PageSpeed monitoring is disabled for this site.', 8.5, false, $c_muted );
+			$this->text( $rx + 14, $mid_y + 84, 'Enable PageSpeed Scans in site settings if you would', 8.0, false, $c_muted );
+			$this->text( $rx + 14, $mid_y + 96, 'like weekly Lighthouse scores included in this report.', 8.0, false, $c_muted );
+		} elseif ( $ps_m ) {
 			$bars = array(
 				array( 'Performance', $ps_m->performance_score ),
 				array( 'Accessibility', $ps_m->accessibility_score ),

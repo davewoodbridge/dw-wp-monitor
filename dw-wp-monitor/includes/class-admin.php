@@ -244,14 +244,16 @@ class DW_WPM_Admin {
 
 		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
 		$data    = array(
-			'name'           => isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'url'            => isset( $_POST['url'] ) ? wp_unslash( $_POST['url'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'group_id'       => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
-			'api_key'        => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'notes'          => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'report_enabled' => ! empty( $_POST['report_enabled'] ),
-			'report_emails'  => isset( $_POST['report_emails'] ) ? wp_unslash( $_POST['report_emails'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'is_active'      => ! empty( $_POST['is_active'] ),
+			'name'              => isset( $_POST['name'] ) ? wp_unslash( $_POST['name'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'url'               => isset( $_POST['url'] ) ? wp_unslash( $_POST['url'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'group_id'          => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
+			'api_key'           => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'notes'             => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'report_enabled'    => ! empty( $_POST['report_enabled'] ),
+			'report_emails'     => isset( $_POST['report_emails'] ) ? wp_unslash( $_POST['report_emails'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'monitor_uptime'    => ! empty( $_POST['monitor_uptime'] ),
+			'monitor_sync'      => ! empty( $_POST['monitor_sync'] ),
+			'monitor_pagespeed' => ! empty( $_POST['monitor_pagespeed'] ),
 		);
 
 		$saved_id = DW_WPM_DB::save_site( $data, $site_id );

@@ -19,6 +19,9 @@ class DW_WPM_Uptime_Monitor {
 
 		$sites = DW_WPM_DB::get_sites( true );
 		foreach ( $sites as $site ) {
+			if ( isset( $site->monitor_uptime ) && (int) $site->monitor_uptime !== 1 ) {
+				continue;
+			}
 			self::check_site( $site );
 		}
 	}

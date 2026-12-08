@@ -147,6 +147,9 @@ class DW_WPM_Monthly_Report {
 			'ssl_days'            => $ssl_days,
 			'ssl_expiry_label'    => $ssl_expiry_label,
 			'health_critical'     => (int) $site->health_critical,
+			'monitor_uptime'      => ! isset( $site->monitor_uptime ) || (int) $site->monitor_uptime === 1,
+			'monitor_sync'        => ! isset( $site->monitor_sync ) || (int) $site->monitor_sync === 1,
+			'monitor_pagespeed'   => ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1,
 			'sender_name'         => (string) DW_WPM_Settings::get( 'reports_sender_name', 'Dave Woodbridge' ),
 			'sender_website'      => (string) DW_WPM_Settings::get( 'reports_sender_website', 'davewoodbridge.com' ),
 			'footer_note'         => (string) DW_WPM_Settings::get( 'reports_footer_note', 'Questions about this report? Reply directly to this email.' ),
@@ -262,9 +265,18 @@ class DW_WPM_Monthly_Report {
 	 * @return string
 	 */
 	private static function build_email_html( $r ) {
-		$uptime_str = null !== $r['uptime']['uptime_pct'] ? number_format( (float) $r['uptime']['uptime_pct'], 2 ) . '%' : 'Monitored';
-		$ps_m       = isset( $r['pagespeed']['mobile'] ) ? $r['pagespeed']['mobile'] : null;
-		$perf_str   = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . '/100' ) : 'Tracked weekly';
+		if ( empty( $r['monitor_uptime'] ) ) {
+			$uptime_str = 'Not Tracked';
+		} else {
+			$uptime_str = null !== $r['uptime']['uptime_pct'] ? number_format( (float) $r['uptime']['uptime_pct'], 2 ) . '%' : 'Monitored';
+		}
+
+		$ps_m = isset( $r['pagespeed']['mobile'] ) ? $r['pagespeed']['mobile'] : null;
+		if ( empty( $r['monitor_pagespeed'] ) ) {
+			$perf_str = 'Not Tracked';
+		} else {
+			$perf_str = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . '/100' ) : 'Tracked weekly';
+		}
 
 		return sprintf(
 			'<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica Neue,Arial,sans-serif;background:#F8F7F4;padding:28px 16px;color:#1C1F1D;">

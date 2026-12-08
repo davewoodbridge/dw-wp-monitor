@@ -22,13 +22,15 @@ $total_p_updates = 0;
 $ps_flagged      = 0;
 
 foreach ( $sites as $site ) {
-	if ( 'up' === $site->status ) {
+	$s_mon_up = ! isset( $site->monitor_uptime ) || (int) $site->monitor_uptime === 1;
+	$s_mon_ps = ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1;
+	if ( $s_mon_up && 'up' === $site->status ) {
 		++$sites_up;
-	} elseif ( 'down' === $site->status ) {
+	} elseif ( $s_mon_up && 'down' === $site->status ) {
 		++$sites_down;
 	}
 	$total_p_updates += (int) $site->plugin_updates_count;
-	if ( (int) $site->ps_flagged === 1 ) {
+	if ( $s_mon_ps && (int) $site->ps_flagged === 1 ) {
 		++$ps_flagged;
 	}
 
@@ -213,10 +215,14 @@ $ps_badge_class = static function ( $score ) {
 								if ( ! empty( $site->ssl_expiry_at ) ) {
 									$ssl_days = (int) floor( ( strtotime( $site->ssl_expiry_at . ' UTC' ) - time() ) / DAY_IN_SECONDS );
 								}
+								$mon_uptime    = ! isset( $site->monitor_uptime ) || (int) $site->monitor_uptime === 1;
+								$mon_sync      = ! isset( $site->monitor_sync ) || (int) $site->monitor_sync === 1;
+								$mon_pagespeed = ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1;
+
 								$row_classes = array( 'dw-site-row' );
-								if ( 'down' === $site->status ) {
+								if ( $mon_uptime && 'down' === $site->status ) {
 									$row_classes[] = 'is-down';
-								} elseif ( (int) $site->ps_flagged === 1 ) {
+								} elseif ( $mon_pagespeed && (int) $site->ps_flagged === 1 ) {
 									$row_classes[] = 'is-flagged';
 								}
 								if ( (int) $site->is_active === 0 ) {
@@ -259,7 +265,11 @@ $ps_badge_class = static function ( $score ) {
 								}
 								$pending_total = count( $pending_plugins ) + count( $pending_themes );
 								?>
-								<tr class="<?php echo esc_attr( implode( ' ', $row_classes ) ); ?>" data-site-id="<?php echo (int) $site->id; ?>">
+								<tr class="<?php echo esc_attr( implode( ' ', $row_classes ) ); ?>"
+									data-site-id="<?php echo (int) $site->id; ?>"
+									data-monitor-uptime="<?php echo $mon_uptime ? '1' : '0'; ?>"
+									data-monitor-sync="<?php echo $mon_sync ? '1' : '0'; ?>"
+									data-monitor-pagespeed="<?php echo $mon_pagespeed ? '1' : '0'; ?>">
 									<td>
 										<div class="dw-site-name">
 											<a href="<?php echo esc_url( $detail_url ); ?>"><strong><?php echo esc_html( $site->name ); ?></strong></a>
@@ -273,21 +283,25 @@ $ps_badge_class = static function ( $score ) {
 									</td>
 
 									<td>
-										<?php if ( 'up' === $site->status ) : ?>
+										<?php if ( ! $mon_uptime ) : ?>
+											<span class="dw-badge dw-badge-muted"><?php esc_html_e( 'Off', 'dw-wp-monitor' ); ?></span>
+										<?php elseif ( 'up' === $site->status ) : ?>
 											<span class="dw-badge dw-badge-green">● <?php esc_html_e( 'UP', 'dw-wp-monitor' ); ?></span>
 										<?php elseif ( 'down' === $site->status ) : ?>
 											<span class="dw-badge dw-badge-red">● <?php esc_html_e( 'DOWN', 'dw-wp-monitor' ); ?></span>
 										<?php else : ?>
 											<span class="dw-badge dw-badge-muted">● <?php esc_html_e( 'Unknown', 'dw-wp-monitor' ); ?></span>
 										<?php endif; ?>
-										<div class="dw-cell-sub">
-											<?php if ( (int) $site->last_response_ms > 0 ) : ?>
-												<?php echo (int) $site->last_response_ms; ?> ms
-											<?php endif; ?>
-											<?php if ( null !== $uptime_7d ) : ?>
-												· <?php echo esc_html( $uptime_7d ); ?>% (7d)
-											<?php endif; ?>
-										</div>
+										<?php if ( $mon_uptime ) : ?>
+											<div class="dw-cell-sub">
+												<?php if ( (int) $site->last_response_ms > 0 ) : ?>
+													<?php echo (int) $site->last_response_ms; ?> ms
+												<?php endif; ?>
+												<?php if ( null !== $uptime_7d ) : ?>
+													· <?php echo esc_html( $uptime_7d ); ?>% (7d)
+												<?php endif; ?>
+											</div>
+										<?php endif; ?>
 									</td>
 
 									<td>
@@ -335,48 +349,52 @@ $ps_badge_class = static function ( $score ) {
 									</td>
 
 									<td>
-										<?php
-										$site_ps_mobile  = isset( $latest_ps[ (int) $site->id ]['mobile'] ) ? $latest_ps[ (int) $site->id ]['mobile'] : null;
-										$site_ps_desktop = isset( $latest_ps[ (int) $site->id ]['desktop'] ) ? $latest_ps[ (int) $site->id ]['desktop'] : null;
-										$show_desktop    = ( 'mobile' !== $settings['pagespeed_strategy'] || null !== $site_ps_desktop || ( null !== $site->ps_desktop_score && '' !== $site->ps_desktop_score ) );
-
-										$render_ps_row = static function ( $label, $perf, $a11y, $seo ) use ( $ps_badge_class ) {
-											$full = ( 'M' === $label ) ? 'Mobile' : 'Desktop';
-											echo '<div class="dw-ps-row">';
-											echo '<span class="dw-ps-strat" title="' . esc_attr( $full ) . '">' . esc_html( $label ) . '</span>';
-											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $perf ) ) . '" title="' . esc_attr( $full . ' Performance' ) . '">P ' . ( null !== $perf && '' !== $perf ? (int) $perf : '&mdash;' ) . '</span>';
-											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $a11y ) ) . '" title="' . esc_attr( $full . ' Accessibility' ) . '">A ' . ( null !== $a11y && '' !== $a11y ? (int) $a11y : '&mdash;' ) . '</span>';
-											echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $seo ) ) . '" title="' . esc_attr( $full . ' SEO' ) . '">S ' . ( null !== $seo && '' !== $seo ? (int) $seo : '&mdash;' ) . '</span>';
-											echo '</div>';
-										};
-										?>
-										<div class="dw-ps-stack">
+										<?php if ( ! $mon_pagespeed ) : ?>
+											<span class="dw-badge dw-badge-muted"><?php esc_html_e( 'Off', 'dw-wp-monitor' ); ?></span>
+										<?php else : ?>
 											<?php
-											if ( 'desktop' !== $settings['pagespeed_strategy'] || null !== $site_ps_mobile || ( null !== $site->ps_mobile_score && '' !== $site->ps_mobile_score ) ) {
-												$render_ps_row(
-													'M',
-													$site_ps_mobile ? $site_ps_mobile->performance_score : $site->ps_mobile_score,
-													$site_ps_mobile ? $site_ps_mobile->accessibility_score : null,
-													$site_ps_mobile ? $site_ps_mobile->seo_score : null
-												);
-											}
-											if ( $show_desktop ) {
-												$render_ps_row(
-													'D',
-													$site_ps_desktop ? $site_ps_desktop->performance_score : $site->ps_desktop_score,
-													$site_ps_desktop ? $site_ps_desktop->accessibility_score : null,
-													$site_ps_desktop ? $site_ps_desktop->seo_score : null
-												);
-											}
+											$site_ps_mobile  = isset( $latest_ps[ (int) $site->id ]['mobile'] ) ? $latest_ps[ (int) $site->id ]['mobile'] : null;
+											$site_ps_desktop = isset( $latest_ps[ (int) $site->id ]['desktop'] ) ? $latest_ps[ (int) $site->id ]['desktop'] : null;
+											$show_desktop    = ( 'mobile' !== $settings['pagespeed_strategy'] || null !== $site_ps_desktop || ( null !== $site->ps_desktop_score && '' !== $site->ps_desktop_score ) );
+
+											$render_ps_row = static function ( $label, $perf, $a11y, $seo ) use ( $ps_badge_class ) {
+												$full = ( 'M' === $label ) ? 'Mobile' : 'Desktop';
+												echo '<div class="dw-ps-row">';
+												echo '<span class="dw-ps-strat" title="' . esc_attr( $full ) . '">' . esc_html( $label ) . '</span>';
+												echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $perf ) ) . '" title="' . esc_attr( $full . ' Performance' ) . '">P ' . ( null !== $perf && '' !== $perf ? (int) $perf : '&mdash;' ) . '</span>';
+												echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $a11y ) ) . '" title="' . esc_attr( $full . ' Accessibility' ) . '">A ' . ( null !== $a11y && '' !== $a11y ? (int) $a11y : '&mdash;' ) . '</span>';
+												echo '<span class="dw-ps-pill ' . esc_attr( $ps_badge_class( $seo ) ) . '" title="' . esc_attr( $full . ' SEO' ) . '">S ' . ( null !== $seo && '' !== $seo ? (int) $seo : '&mdash;' ) . '</span>';
+												echo '</div>';
+											};
 											?>
-										</div>
-										<?php if ( (int) $site->ps_flagged === 1 ) : ?>
-											<div class="dw-cell-sub">
-												<span class="dw-flag-text">
-													&#9873;
-													<?php echo 'error' === $site->ps_status ? esc_html__( 'Scan failed', 'dw-wp-monitor' ) : esc_html__( 'Score dropped', 'dw-wp-monitor' ); ?>
-												</span>
+											<div class="dw-ps-stack">
+												<?php
+												if ( 'desktop' !== $settings['pagespeed_strategy'] || null !== $site_ps_mobile || ( null !== $site->ps_mobile_score && '' !== $site->ps_mobile_score ) ) {
+													$render_ps_row(
+														'M',
+														$site_ps_mobile ? $site_ps_mobile->performance_score : $site->ps_mobile_score,
+														$site_ps_mobile ? $site_ps_mobile->accessibility_score : null,
+														$site_ps_mobile ? $site_ps_mobile->seo_score : null
+													);
+												}
+												if ( $show_desktop ) {
+													$render_ps_row(
+														'D',
+														$site_ps_desktop ? $site_ps_desktop->performance_score : $site->ps_desktop_score,
+														$site_ps_desktop ? $site_ps_desktop->accessibility_score : null,
+														$site_ps_desktop ? $site_ps_desktop->seo_score : null
+													);
+												}
+												?>
 											</div>
+											<?php if ( (int) $site->ps_flagged === 1 ) : ?>
+												<div class="dw-cell-sub">
+													<span class="dw-flag-text">
+														&#9873;
+														<?php echo 'error' === $site->ps_status ? esc_html__( 'Scan failed', 'dw-wp-monitor' ) : esc_html__( 'Score dropped', 'dw-wp-monitor' ); ?>
+													</span>
+												</div>
+											<?php endif; ?>
 										<?php endif; ?>
 									</td>
 

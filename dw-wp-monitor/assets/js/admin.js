@@ -539,15 +539,15 @@
 	}
 
 	// Dashboard "Sync All Sites" and "Ping All Now" sequential runners
-	function runBatchAction(btnId, actionName, label) {
+	function runBatchAction(btnId, actionName, label, rowSelector) {
 		var trigger = document.getElementById(btnId);
 		if (!trigger) {
 			return;
 		}
 		trigger.addEventListener('click', function () {
-			var rows = Array.prototype.slice.call(document.querySelectorAll('.dw-site-row:not(.is-paused)'));
+			var rows = Array.prototype.slice.call(document.querySelectorAll(rowSelector));
 			if (!rows.length) {
-				showToast('No active sites to process.', 'info');
+				showToast('No sites enabled for ' + label.toLowerCase() + '.', 'info');
 				return;
 			}
 			setBtnBusy(trigger, label + ' (0/' + rows.length + ')...');
@@ -565,8 +565,8 @@
 		});
 	}
 
-	runBatchAction('dw-wpm-sync-all', 'dw_wpm_sync_site', 'Syncing');
-	runBatchAction('dw-wpm-ping-all', 'dw_wpm_ping_site', 'Pinging');
+	runBatchAction('dw-wpm-sync-all', 'dw_wpm_sync_site', 'Syncing', '.dw-site-row[data-monitor-sync="1"]');
+	runBatchAction('dw-wpm-ping-all', 'dw_wpm_ping_site', 'Pinging', '.dw-site-row[data-monitor-uptime="1"]');
 
 	// Settings "Send Test Email"
 	var testEmailBtn = document.getElementById('dw-wpm-send-test-email');

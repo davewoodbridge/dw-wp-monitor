@@ -168,6 +168,9 @@ class DW_WPM_Cron {
 	public static function run_sync_all() {
 		$sites = DW_WPM_DB::get_sites( true );
 		foreach ( $sites as $site ) {
+			if ( isset( $site->monitor_sync ) && (int) $site->monitor_sync !== 1 ) {
+				continue;
+			}
 			DW_WPM_Agent_Client::sync_site( $site );
 		}
 	}

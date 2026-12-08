@@ -23,6 +23,9 @@ class DW_WPM_PageSpeed {
 		$sites = DW_WPM_DB::get_sites( true );
 		$ids   = array();
 		foreach ( $sites as $site ) {
+			if ( isset( $site->monitor_pagespeed ) && (int) $site->monitor_pagespeed !== 1 ) {
+				continue;
+			}
 			$ids[] = (int) $site->id;
 		}
 
@@ -51,7 +54,7 @@ class DW_WPM_PageSpeed {
 		update_option( self::QUEUE_OPTION, $queue, false );
 
 		$site = DW_WPM_DB::get_site( $site_id );
-		if ( $site && (int) $site->is_active === 1 ) {
+		if ( $site && (int) $site->is_active === 1 && ( ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1 ) ) {
 			self::run_for_site( $site );
 		}
 

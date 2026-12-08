@@ -22,7 +22,7 @@ class DW_WPM_Backup_Manager {
 		$sites = DW_WPM_DB::get_sites( true );
 		$ids   = array();
 		foreach ( $sites as $site ) {
-			if ( ! empty( $site->api_key ) ) {
+			if ( ! empty( $site->api_key ) && ( ! isset( $site->monitor_sync ) || (int) $site->monitor_sync === 1 ) ) {
 				$ids[] = (int) $site->id;
 			}
 		}
