@@ -86,6 +86,7 @@ class DW_WPM_Monthly_Report {
 		$theme_updates   = 0;
 		$core_updates    = 0;
 		$completed_items = array();
+		$backups_by_id   = array();
 
 		foreach ( $logs as $log ) {
 			$date_short = gmdate( 'M j', strtotime( $log->created_at . ' UTC' ) );
@@ -125,8 +126,69 @@ class DW_WPM_Monthly_Report {
 					'ok'           => true,
 					'status_label' => 'Resolved',
 				);
+			} elseif ( 'offsite_backup_ok' === $log->event_type ) {
+				// offsite_backup_ok is only logged after manifest.json is written & verified.
+				$details = ! empty( $log->details ) ? json_decode( (string) $log->details, true ) : array();
+				$snap_id = is_array( $details ) && ! empty( $details['snapshot_id'] ) ? (string) $details['snapshot_id'] : '';
+				if ( '' === $snap_id && preg_match( '/\b([0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})\b/', (string) $log->message, $m ) ) {
+					$snap_id = $m[1];
+				}
+				if ( '' === $snap_id ) {
+					$snap_id = gmdate( 'Y-m-d-His', strtotime( $log->created_at . ' UTC' ) );
+				}
+
+				$size_bytes = is_array( $details ) && isset( $details['total_size'] ) ? (int) $details['total_size'] : 0;
+				$size_human = $size_bytes > 0 ? size_format( $size_bytes, 1 ) : '';
+				if ( '' === $size_human && preg_match( '/\(([^,)]+?)(?:\s+across|\))/', (string) $log->message, $sm ) ) {
+					$size_human = trim( $sm[1] );
+				}
+
+				$ts = strtotime( $log->created_at . ' UTC' );
+				$backups_by_id[ $snap_id ] = array(
+					'snapshot_id' => $snap_id,
+					'timestamp'   => $ts,
+					'date_time'   => gmdate( 'M j, Y H:i', $ts ) . ' UTC',
+					'size_bytes'  => $size_bytes,
+					'size_human'  => '' !== $size_human ? $size_human : 'Verified',
+					'status'      => 'Verified',
+				);
 			}
 		}
+
+		// Also merge live verified S3/R2 snapshots (containing manifest.json) within the reporting window.
+		$offsite_enabled = ! empty( $site->offsite_backup_enabled );
+		if ( $offsite_enabled && class_exists( 'DW_WPM_S3_Client' ) && DW_WPM_S3_Client::is_configured() ) {
+			$s3_snaps = DW_WPM_Offsite_Backup::list_snapshots( $site );
+			if ( ! is_wp_error( $s3_snaps ) && is_array( $s3_snaps ) ) {
+				$win_start = strtotime( $window['start_utc'] . ' UTC' );
+				$win_end   = strtotime( $window['end_utc'] . ' UTC' );
+				foreach ( $s3_snaps as $snap ) {
+					$snap_ts = strtotime( $snap['created_at'] . ' UTC' );
+					if ( $snap_ts < $win_start || $snap_ts > $win_end ) {
+						continue;
+					}
+					$sid = (string) $snap['snapshot_id'];
+					if ( ! isset( $backups_by_id[ $sid ] ) ) {
+						$backups_by_id[ $sid ] = array(
+							'snapshot_id' => $sid,
+							'timestamp'   => $snap_ts,
+							'date_time'   => gmdate( 'M j, Y H:i', $snap_ts ) . ' UTC',
+							'size_bytes'  => (int) $snap['total_size'],
+							'size_human'  => (string) $snap['size_human'],
+							'status'      => 'Verified',
+						);
+					}
+				}
+			}
+		}
+
+		$backups = array_values( $backups_by_id );
+		usort(
+			$backups,
+			static function ( $a, $b ) {
+				return (int) $b['timestamp'] - (int) $a['timestamp'];
+			}
+		);
 
 		$ssl_days         = null;
 		$ssl_expiry_label = '';
@@ -158,10 +220,13 @@ class DW_WPM_Monthly_Report {
 			'ssl_days'            => $ssl_days,
 			'ssl_expiry_label'    => $ssl_expiry_label,
 			'health_critical'     => (int) $site->health_critical,
-			'monitor_uptime'      => ! isset( $site->monitor_uptime ) || (int) $site->monitor_uptime === 1,
-			'monitor_sync'        => ! isset( $site->monitor_sync ) || (int) $site->monitor_sync === 1,
-			'monitor_pagespeed'   => ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1,
-			'sender_name'         => (string) DW_WPM_Settings::get( 'reports_sender_name', 'Dave Woodbridge' ),
+			'monitor_uptime'          => ! isset( $site->monitor_uptime ) || (int) $site->monitor_uptime === 1,
+			'monitor_sync'            => ! isset( $site->monitor_sync ) || (int) $site->monitor_sync === 1,
+			'monitor_pagespeed'       => ! isset( $site->monitor_pagespeed ) || (int) $site->monitor_pagespeed === 1,
+			'offsite_backups_enabled' => $offsite_enabled,
+			'backup_count'            => count( $backups ),
+			'backups'                 => $backups,
+			'sender_name'             => (string) DW_WPM_Settings::get( 'reports_sender_name', 'Dave Woodbridge' ),
 			'sender_website'      => (string) DW_WPM_Settings::get( 'reports_sender_website', 'davewoodbridge.com' ),
 			'footer_note'         => (string) DW_WPM_Settings::get( 'reports_footer_note', 'Questions about this report? Reply directly to this email.' ),
 		);
@@ -289,6 +354,18 @@ class DW_WPM_Monthly_Report {
 			$perf_str = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . '/100' ) : 'Tracked weekly';
 		}
 
+		$show_offsite = ! empty( $r['offsite_backups_enabled'] ) || ( ! empty( $r['backup_count'] ) && (int) $r['backup_count'] > 0 );
+		$offsite_cell = '';
+		if ( $show_offsite ) {
+			$offsite_cell = sprintf(
+				'<td style="padding:12px 14px;border-left:1px solid #E2E0D8;text-align:center;">
+					<div style="font-size:11px;color:#4A524D;text-transform:uppercase;">Off-Site Backups</div>
+					<div style="font-size:18px;font-weight:700;color:#2F4F3E;margin-top:2px;">%d</div>
+				</td>',
+				(int) $r['backup_count']
+			);
+		}
+
 		return sprintf(
 			'<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica Neue,Arial,sans-serif;background:#F8F7F4;padding:28px 16px;color:#1C1F1D;">
 				<div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E0D8;border-top:4px solid #2F4F3E;border-radius:8px;padding:28px;">
@@ -309,6 +386,7 @@ class DW_WPM_Monthly_Report {
 								<div style="font-size:11px;color:#4A524D;text-transform:uppercase;">Mobile Speed</div>
 								<div style="font-size:18px;font-weight:700;color:#2F4F3E;margin-top:2px;">%s</div>
 							</td>
+							%s
 						</tr>
 					</table>
 					<p style="margin:0 0 18px;font-size:13px;line-height:1.6;color:#4A524D;">%s</p>
@@ -323,6 +401,7 @@ class DW_WPM_Monthly_Report {
 			esc_html( $uptime_str ),
 			(int) $r['updates_summary']['total'],
 			esc_html( $perf_str ),
+			$offsite_cell,
 			esc_html( $r['footer_note'] ),
 			esc_html( $r['sender_name'] ),
 			esc_html( $r['sender_website'] )

@@ -240,6 +240,12 @@ class DW_WPM_Offsite_Backup {
 				$state['snapshot_id'],
 				size_format( (int) $state['total_size'], 1 ),
 				count( $state['parts'] )
+			),
+			array(
+				'snapshot_id' => $state['snapshot_id'],
+				'total_size'  => (int) $state['total_size'],
+				'parts_count' => count( $state['parts'] ),
+				'verified'    => true,
 			)
 		);
 

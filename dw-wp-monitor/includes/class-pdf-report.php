@@ -74,11 +74,12 @@ class DW_WPM_PDF_Report {
 		// Header divider.
 		$this->line( 36, 84, 576, 84, $c_border, 1.0 );
 
-		// 3. Four KPI Summary Cards (y = 98..174).
-		$card_y = 98;
-		$card_h = 76;
-		$card_w = 126;
-		$gap    = 12;
+		// 3. KPI Summary Cards (4 cards normally, or 5 compact cards when Off-Site Backups are active).
+		$show_offsite = ! empty( $r['offsite_backups_enabled'] ) || ( ! empty( $r['backup_count'] ) && (int) $r['backup_count'] > 0 );
+		$card_y       = 98;
+		$card_h       = 76;
+		$card_w       = $show_offsite ? 100 : 126;
+		$gap          = $show_offsite ? 10 : 12;
 
 		// KPI 1: Uptime.
 		if ( empty( $r['monitor_uptime'] ) ) {
@@ -88,44 +89,41 @@ class DW_WPM_PDF_Report {
 		} else {
 			$uptime_val = null !== $r['uptime']['uptime_pct'] ? number_format( (float) $r['uptime']['uptime_pct'], 2 ) . '%' : 'Monitored';
 			$uptime_sub = $r['uptime']['total'] > 0
-				? sprintf( 'Avg %d ms  |  %d checks', (int) $r['uptime']['avg_ms'], (int) $r['uptime']['total'] )
-				: 'Active monitoring enabled';
+				? ( $show_offsite ? sprintf( 'Avg %d ms', (int) $r['uptime']['avg_ms'] ) : sprintf( 'Avg %d ms  |  %d checks', (int) $r['uptime']['avg_ms'], (int) $r['uptime']['total'] ) )
+				: 'Active monitoring';
 			$uptime_col = $c_accent;
 		}
-		$this->draw_kpi_card( 36, $card_y, $card_w, $card_h, 'UPTIME', $uptime_val, $uptime_sub, $uptime_col );
 
 		// KPI 2: Updates Completed.
 		$upd_total = (int) $r['updates_summary']['total'];
 		$upd_core  = isset( $r['updates_summary']['core'] ) ? (int) $r['updates_summary']['core'] : 0;
 		$upd_sub   = $upd_core > 0
-			? sprintf( '%d core  |  %d plug  |  %d thm', $upd_core, (int) $r['updates_summary']['plugins'], (int) $r['updates_summary']['themes'] )
+			? sprintf( '%d core | %d plg | %d thm', $upd_core, (int) $r['updates_summary']['plugins'], (int) $r['updates_summary']['themes'] )
 			: sprintf(
-				'%d plugin%s  |  %d theme%s',
+				'%d plugin%s | %d theme%s',
 				(int) $r['updates_summary']['plugins'],
 				1 === (int) $r['updates_summary']['plugins'] ? '' : 's',
 				(int) $r['updates_summary']['themes'],
 				1 === (int) $r['updates_summary']['themes'] ? '' : 's'
 			);
-		$this->draw_kpi_card( 36 + ( $card_w + $gap ), $card_y, $card_w, $card_h, 'UPDATES COMPLETED', (string) $upd_total, $upd_sub, $c_accent );
 
 		// KPI 3: Mobile PageSpeed.
 		$ps_m = isset( $r['pagespeed']['mobile'] ) ? $r['pagespeed']['mobile'] : null;
 		if ( empty( $r['monitor_pagespeed'] ) ) {
 			$perf_val = 'Not Tracked';
-			$perf_sub = 'PageSpeed scans disabled';
+			$perf_sub = 'PageSpeed disabled';
 			$perf_col = $c_muted;
 		} else {
 			$perf_val = ( $ps_m && null !== $ps_m->performance_score ) ? ( (int) $ps_m->performance_score . ' / 100' ) : 'Pending';
 			$perf_sub = $ps_m
 				? sprintf(
-					'A11y %s  |  SEO %s',
+					'A11y %s | SEO %s',
 					null !== $ps_m->accessibility_score ? (int) $ps_m->accessibility_score : '-',
 					null !== $ps_m->seo_score ? (int) $ps_m->seo_score : '-'
 				)
-				: 'Weekly scan scheduled';
+				: 'Weekly scan';
 			$perf_col = ( $ps_m && null !== $ps_m->performance_score ) ? $this->score_color( (int) $ps_m->performance_score ) : $c_muted;
 		}
-		$this->draw_kpi_card( 36 + 2 * ( $card_w + $gap ), $card_y, $card_w, $card_h, 'PAGESPEED (MOBILE)', $perf_val, $perf_sub, $perf_col );
 
 		// KPI 4: Security & SSL.
 		$ssl_val = 'HTTPS Active';
@@ -135,11 +133,31 @@ class DW_WPM_PDF_Report {
 			$ssl_col = $r['ssl_days'] <= 14 ? $c_err_txt : ( $r['ssl_days'] <= 30 ? $c_warn_txt : $c_accent );
 		}
 		$env_sub = sprintf(
-			'WP %s  |  PHP %s',
+			'WP %s | PHP %s',
 			$r['wp_version'] ? $r['wp_version'] : '-',
 			$r['php_version'] ? preg_replace( '/^(\d+\.\d+).*$/', '$1', $r['php_version'] ) : '-'
 		);
-		$this->draw_kpi_card( 36 + 3 * ( $card_w + $gap ), $card_y, $card_w, $card_h, 'SECURITY & CORE', $ssl_val, $env_sub, $ssl_col );
+
+		$kpi_cards = array(
+			array( 'UPTIME', $uptime_val, $uptime_sub, $uptime_col ),
+			array( $show_offsite ? 'UPDATES' : 'UPDATES COMPLETED', (string) $upd_total, $upd_sub, $c_accent ),
+		);
+
+		if ( $show_offsite ) {
+			$b_count     = isset( $r['backup_count'] ) ? (int) $r['backup_count'] : 0;
+			$b_sub       = $b_count > 0
+				? sprintf( '%d verified off-site', $b_count )
+				: '0 in this period';
+			$kpi_cards[] = array( 'OFF-SITE BACKUPS', (string) $b_count, $b_sub, $b_count > 0 ? $c_accent : $c_muted );
+		}
+
+		$kpi_cards[] = array( $show_offsite ? 'PAGESPEED' : 'PAGESPEED (MOBILE)', $perf_val, $perf_sub, $perf_col );
+		$kpi_cards[] = array( 'SECURITY & CORE', $ssl_val, $env_sub, $ssl_col );
+
+		foreach ( $kpi_cards as $k_idx => $kc ) {
+			$kx = 36 + $k_idx * ( $card_w + $gap );
+			$this->draw_kpi_card( $kx, $card_y, $card_w, $card_h, $kc[0], $kc[1], $kc[2], $kc[3], $show_offsite );
+		}
 
 		// 4. Two-Column Middle Section (y = 188..342).
 		$mid_y = 188;
@@ -198,7 +216,7 @@ class DW_WPM_PDF_Report {
 		}
 
 		// Right Card: PageSpeed Insights Summary.
-		$rx = 36 + $mid_w + $gap;
+		$rx = 36 + $mid_w + 12;
 		$this->rounded_rect( $rx, $mid_y, $mid_w, $mid_h, 6, $c_surface, $c_border, 0.75 );
 		$this->text( $rx + 14, $mid_y + 22, 'PageSpeed Insights (Mobile)', 10.5, true, $c_text );
 		$this->line( $rx + 14, $mid_y + 30, $rx + $mid_w - 14, $mid_y + 30, $c_border, 0.6 );
@@ -242,9 +260,10 @@ class DW_WPM_PDF_Report {
 			$this->text( $rx + 14, $mid_y + 96, 'here after the next scheduled scan.', 8.0, false, $c_muted );
 		}
 
-		// 5. Completed Maintenance & Updates Section (y = 356..718).
+		// 5. Completed Maintenance & Updates Section.
+		// Adjust height cleanly when the Off-Site Backup Log card is rendered below it.
 		$maint_y = 356;
-		$maint_h = 362;
+		$maint_h = $show_offsite ? 202 : 362;
 		$this->rounded_rect( 36, $maint_y, 540, $maint_h, 6, $c_surface, $c_border, 0.75 );
 
 		$this->text( 50, $maint_y + 23, 'Completed Maintenance & Updates', 11, true, $c_text );
@@ -254,41 +273,43 @@ class DW_WPM_PDF_Report {
 		$items = $r['completed_items'];
 		if ( empty( $items ) ) {
 			// Reassuring zero-intervention summary box.
-			$this->rounded_rect( 50, $maint_y + 42, 512, 66, 6, $c_success_bg, '#C7DFCF', 0.75 );
-			$this->text( 66, $maint_y + 64, 'All Systems Monitored & Up to Date', 10.5, true, $c_success_txt );
-			$this->text( 66, $maint_y + 81, 'Continuous uptime monitoring, SSL verification, and weekly performance checks ran throughout', 8.5, false, $c_text );
-			$this->text( 66, $maint_y + 94, $r['period_label'] . '. All software remained current with no emergency maintenance required.', 8.5, false, $c_text );
+			$this->rounded_rect( 50, $maint_y + 40, 512, 62, 6, $c_success_bg, '#C7DFCF', 0.75 );
+			$this->text( 66, $maint_y + 60, 'All Systems Monitored & Up to Date', 10.5, true, $c_success_txt );
+			$this->text( 66, $maint_y + 76, 'Continuous uptime monitoring, SSL verification, and weekly performance checks ran throughout', 8.5, false, $c_text );
+			$this->text( 66, $maint_y + 89, $r['period_label'] . '. All software remained current with no emergency maintenance required.', 8.5, false, $c_text );
 
-			// Show pending / active summary below so the page feels balanced.
-			$this->text( 50, $maint_y + 134, 'Ongoing Care Checklist Included This Month', 9.5, true, $c_text );
-			$checks = array(
-				'Automated uptime & latency checks monitored continuously',
-				'SSL certificate validity and expiration monitored automatically',
-				'WordPress core, plugin, and theme versions audited for security updates',
-				'Google PageSpeed Insights performance, accessibility, and SEO tracked',
-			);
-			$cy = $maint_y + 154;
-			foreach ( $checks as $chk ) {
-				$this->rounded_rect( 50, $cy - 7, 10, 10, 2, $c_accent, null, 0 );
-				$this->text( 52.5, $cy + 0.5, 'v', 7, true, '#FFFFFF' );
-				$this->text( 68, $cy + 1, $chk, 8.5, false, $c_muted );
-				$cy += 22;
+			if ( ! $show_offsite ) {
+				// Show ongoing care checklist when full card height is available.
+				$this->text( 50, $maint_y + 130, 'Ongoing Care Checklist Included This Month', 9.5, true, $c_text );
+				$checks = array(
+					'Automated uptime & latency checks monitored continuously',
+					'SSL certificate validity and expiration monitored automatically',
+					'WordPress core, plugin, and theme versions audited for security updates',
+					'Google PageSpeed Insights performance, accessibility, and SEO tracked',
+				);
+				$cy = $maint_y + 150;
+				foreach ( $checks as $chk ) {
+					$this->rounded_rect( 50, $cy - 7, 10, 10, 2, $c_accent, null, 0 );
+					$this->text( 52.5, $cy + 0.5, 'v', 7, true, '#FFFFFF' );
+					$this->text( 68, $cy + 1, $chk, 8.5, false, $c_muted );
+					$cy += 22;
+				}
 			}
 		} else {
 			// Table Header.
-			$th_y = $maint_y + 36;
-			$this->rect( 50, $th_y, 512, 22, $c_bg );
-			$this->line( 50, $th_y + 22, 562, $th_y + 22, $c_border, 0.75 );
-			$this->text( 58, $th_y + 14, 'DATE', 7.5, true, $c_muted );
-			$this->text( 126, $th_y + 14, 'TYPE', 7.5, true, $c_muted );
-			$this->text( 194, $th_y + 14, 'COMPLETED WORK', 7.5, true, $c_muted );
-			$this->text_right( 554, $th_y + 14, 'STATUS', 7.5, true, $c_muted );
+			$th_y = $maint_y + 34;
+			$this->rect( 50, $th_y, 512, 21, $c_bg );
+			$this->line( 50, $th_y + 21, 562, $th_y + 21, $c_border, 0.75 );
+			$this->text( 58, $th_y + 13.5, 'DATE', 7.5, true, $c_muted );
+			$this->text( 126, $th_y + 13.5, 'TYPE', 7.5, true, $c_muted );
+			$this->text( 194, $th_y + 13.5, 'COMPLETED WORK', 7.5, true, $c_muted );
+			$this->text_right( 554, $th_y + 13.5, 'STATUS', 7.5, true, $c_muted );
 
-			$max_rows = 11;
+			$max_rows = $show_offsite ? 6 : 11;
+			$row_h    = $show_offsite ? 22.5 : 25;
 			$total_it = count( $items );
 			$visible  = $total_it > $max_rows ? array_slice( $items, 0, $max_rows - 1 ) : $items;
-			$row_y    = $th_y + 22;
-			$row_h    = 25;
+			$row_y    = $th_y + 21;
 
 			foreach ( $visible as $idx => $item ) {
 				if ( $idx % 2 === 1 ) {
@@ -296,7 +317,7 @@ class DW_WPM_PDF_Report {
 				}
 				$this->line( 50, $row_y + $row_h, 562, $row_y + $row_h, '#EFECE4', 0.5 );
 
-				$ty = $row_y + 15.5;
+				$ty = $row_y + ( $row_h * 0.64 );
 				$this->text( 58, $ty, $item['date'], 8, false, $c_muted );
 
 				// Type pill.
@@ -313,13 +334,13 @@ class DW_WPM_PDF_Report {
 					$type_bg  = $c_success_bg;
 					$type_txt = $c_success_txt;
 				}
-				$this->pill( 126, $row_y + 6, $item['type'], $type_bg, $type_txt, 6.8 );
+				$this->pill( 126, $row_y + 5, $item['type'], $type_bg, $type_txt, 6.8 );
 
 				$this->text( 194, $ty, $this->truncate( $item['summary'], 56 ), 8.2, false, $c_text );
 
 				$st_bg  = $item['ok'] ? $c_success_bg : $c_warn_bg;
 				$st_txt = $item['ok'] ? $c_success_txt : $c_warn_txt;
-				$this->pill_right( 554, $row_y + 6, $item['status_label'], $st_bg, $st_txt, 6.8 );
+				$this->pill_right( 554, $row_y + 5, $item['status_label'], $st_bg, $st_txt, 6.8 );
 
 				$row_y += $row_h;
 			}
@@ -327,7 +348,61 @@ class DW_WPM_PDF_Report {
 			if ( $total_it > $max_rows ) {
 				$extra = $total_it - count( $visible );
 				$this->rect( 50, $row_y, 512, $row_h, $c_bg );
-				$this->text( 58, $row_y + 15.5, sprintf( '+ %d additional maintenance action%s completed and verified during %s.', $extra, 1 === $extra ? '' : 's', $r['period_label'] ), 8, true, $c_accent );
+				$this->text( 58, $row_y + ( $row_h * 0.64 ), sprintf( '+ %d additional maintenance action%s completed and verified during %s.', $extra, 1 === $extra ? '' : 's', $r['period_label'] ), 8, true, $c_accent );
+			}
+		}
+
+		// 5b. Conditional Off-Site Backup Log Card (y = 570..718).
+		// Only rendered if off-site backups are enabled for this site OR at least 1 backup ran in period.
+		if ( $show_offsite ) {
+			$bk_y     = 570;
+			$bk_h     = 148;
+			$backups  = isset( $r['backups'] ) && is_array( $r['backups'] ) ? $r['backups'] : array();
+			$bk_count = count( $backups );
+
+			$this->rounded_rect( 36, $bk_y, 540, $bk_h, 6, $c_surface, $c_border, 0.75 );
+			$this->text( 50, $bk_y + 21, 'Off-Site Backup Log', 10.5, true, $c_text );
+			$bk_right = sprintf( '%d Off-Site Backup%s Completed', $bk_count, 1 === $bk_count ? '' : 's' );
+			$this->text_right( 562, $bk_y + 21, $bk_right, 8.5, true, $bk_count > 0 ? $c_accent : $c_muted );
+
+			if ( 0 === $bk_count ) {
+				$this->rounded_rect( 50, $bk_y + 36, 512, 52, 6, $c_bg, $c_border, 0.6 );
+				$this->text( 64, $bk_y + 56, 'Off-Site Full Backups Enabled', 9.2, true, $c_text );
+				$this->text( 64, $bk_y + 72, 'No completed off-site backup snapshots were recorded during ' . $r['period_label'] . '.', 8.2, false, $c_muted );
+			} else {
+				$bth_y = $bk_y + 31;
+				$this->rect( 50, $bth_y, 512, 20, $c_bg );
+				$this->line( 50, $bth_y + 20, 562, $bth_y + 20, $c_border, 0.75 );
+				$this->text( 58, $bth_y + 13, 'DATE & TIME (UTC)', 7.2, true, $c_muted );
+				$this->text( 218, $bth_y + 13, 'SNAPSHOT', 7.2, true, $c_muted );
+				$this->text( 380, $bth_y + 13, 'ARCHIVE SIZE', 7.2, true, $c_muted );
+				$this->text_right( 554, $bth_y + 13, 'STATUS', 7.2, true, $c_muted );
+
+				$max_bk  = 4;
+				$vis_bk  = $bk_count > $max_bk ? array_slice( $backups, 0, $max_bk - 1 ) : $backups;
+				$brow_y  = $bth_y + 20;
+				$brow_h  = 22;
+
+				foreach ( $vis_bk as $b_idx => $bk ) {
+					if ( $b_idx % 2 === 1 ) {
+						$this->rect( 50, $brow_y, 512, $brow_h, '#FCFBF9' );
+					}
+					$this->line( 50, $brow_y + $brow_h, 562, $brow_y + $brow_h, '#EFECE4', 0.5 );
+
+					$bty = $brow_y + 14;
+					$this->text( 58, $bty, $bk['date_time'], 8, false, $c_text );
+					$this->text( 218, $bty, $this->truncate( $bk['snapshot_id'], 26 ), 7.8, false, $c_muted );
+					$this->text( 380, $bty, $bk['size_human'], 8, true, $c_text );
+					$this->pill_right( 554, $brow_y + 4.5, $bk['status'], $c_success_bg, $c_success_txt, 6.8 );
+
+					$brow_y += $brow_h;
+				}
+
+				if ( $bk_count > $max_bk ) {
+					$extra_bk = $bk_count - count( $vis_bk );
+					$this->rect( 50, $brow_y, 512, $brow_h, $c_bg );
+					$this->text( 58, $brow_y + 14, sprintf( '+ %d additional verified off-site backup%s completed during %s.', $extra_bk, 1 === $extra_bk ? '' : 's', $r['period_label'] ), 7.8, true, $c_accent );
+				}
 			}
 		}
 
@@ -341,13 +416,20 @@ class DW_WPM_PDF_Report {
 	/**
 	 * Draw a KPI summary card.
 	 */
-	private function draw_kpi_card( $x, $y, $w, $h, $label, $value, $sub, $val_color ) {
+	private function draw_kpi_card( $x, $y, $w, $h, $label, $value, $sub, $val_color, $compact = false ) {
+		$pad     = $compact ? 9 : 12;
+		$val_sz  = $compact ? 13 : 15;
+		$lbl_sz  = $compact ? 6.6 : 7.2;
+		$sub_sz  = $compact ? 6.8 : 7.2;
+		$val_max = $compact ? 13 : 16;
+		$sub_max = $compact ? 20 : 24;
+
 		$this->rounded_rect( $x, $y, $w, $h, 6, '#FFFFFF', '#E2E0D8', 0.75 );
 		// Subtle top accent bar inside card.
-		$this->rect( $x + 12, $y + 10, 22, 2.5, $val_color );
-		$this->text( $x + 12, $y + 25, $label, 7.2, true, '#4A524D' );
-		$this->text( $x + 12, $y + 47, $this->truncate( $value, 16 ), 15, true, $val_color );
-		$this->text( $x + 12, $y + 64, $this->truncate( $sub, 24 ), 7.2, false, '#4A524D' );
+		$this->rect( $x + $pad, $y + 10, 20, 2.5, $val_color );
+		$this->text( $x + $pad, $y + 25, $label, $lbl_sz, true, '#4A524D' );
+		$this->text( $x + $pad, $y + 47, $this->truncate( $value, $val_max ), $val_sz, true, $val_color );
+		$this->text( $x + $pad, $y + 64, $this->truncate( $sub, $sub_max ), $sub_sz, false, '#4A524D' );
 	}
 
 	/**
