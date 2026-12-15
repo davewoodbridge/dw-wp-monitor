@@ -4,7 +4,7 @@
  * Plugin URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Update URI:  https://github.com/davewoodbridge/dw-wp-monitor
  * Description: Centralized WordPress management, uptime monitoring, PageSpeed Insights tracking, and remote plugin updates for SOGC and client sites.
- * Version:     1.4.0
+ * Version:     1.5.0
  * Author:      Dave Woodbridge
  * Author URI:  https://davewoodbridge.com
  * License:     GPL-2.0-or-later
@@ -17,8 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'DW_WPM_VERSION', '1.4.0' );
-define( 'DW_WPM_DB_VERSION', '1.3.0' );
+define( 'DW_WPM_VERSION', '1.5.0' );
+define( 'DW_WPM_DB_VERSION', '1.5.0' );
 define( 'DW_WPM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'DW_WPM_URL', plugin_dir_url( __FILE__ ) );
 
@@ -32,6 +32,9 @@ require_once DW_WPM_DIR . 'includes/class-pagespeed.php';
 require_once DW_WPM_DIR . 'includes/class-pdf-report.php';
 require_once DW_WPM_DIR . 'includes/class-monthly-report.php';
 require_once DW_WPM_DIR . 'includes/class-backup-manager.php';
+require_once DW_WPM_DIR . 'includes/class-s3-client.php';
+require_once DW_WPM_DIR . 'includes/class-offsite-backup.php';
+require_once DW_WPM_DIR . 'includes/class-restore-generator.php';
 require_once DW_WPM_DIR . 'includes/class-cron.php';
 require_once DW_WPM_DIR . 'includes/class-admin.php';
 require_once DW_WPM_DIR . 'includes/class-github-updater.php';

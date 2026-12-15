@@ -26,6 +26,7 @@ class DW_WPM_Admin {
 		add_action( 'admin_post_dw_wpm_save_settings', array( $this, 'handle_save_settings' ) );
 		add_action( 'admin_post_dw_wpm_download_report', array( $this, 'handle_download_report' ) );
 		add_action( 'admin_post_dw_wpm_download_backup', array( $this, 'handle_download_backup' ) );
+		add_action( 'admin_post_dw_wpm_download_restore', array( $this, 'handle_download_restore' ) );
 
 		// AJAX handlers.
 		add_action( 'wp_ajax_dw_wpm_test_connection', array( $this, 'ajax_test_connection' ) );
@@ -41,6 +42,12 @@ class DW_WPM_Admin {
 		add_action( 'wp_ajax_dw_wpm_run_backup', array( $this, 'ajax_run_backup' ) );
 		add_action( 'wp_ajax_dw_wpm_list_backups', array( $this, 'ajax_list_backups' ) );
 		add_action( 'wp_ajax_dw_wpm_delete_backup', array( $this, 'ajax_delete_backup' ) );
+		add_action( 'wp_ajax_dw_wpm_test_s3', array( $this, 'ajax_test_s3' ) );
+		add_action( 'wp_ajax_dw_wpm_offsite_start', array( $this, 'ajax_offsite_start' ) );
+		add_action( 'wp_ajax_dw_wpm_offsite_step', array( $this, 'ajax_offsite_step' ) );
+		add_action( 'wp_ajax_dw_wpm_offsite_list', array( $this, 'ajax_offsite_list' ) );
+		add_action( 'wp_ajax_dw_wpm_offsite_delete', array( $this, 'ajax_offsite_delete' ) );
+		add_action( 'wp_ajax_dw_wpm_generate_restore', array( $this, 'ajax_generate_restore' ) );
 	}
 
 	/**
@@ -250,9 +257,10 @@ class DW_WPM_Admin {
 			'group_id'          => isset( $_POST['group_id'] ) ? (int) $_POST['group_id'] : 0,
 			'api_key'           => isset( $_POST['api_key'] ) ? wp_unslash( $_POST['api_key'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			'notes'             => isset( $_POST['notes'] ) ? wp_unslash( $_POST['notes'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'report_enabled'    => ! empty( $_POST['report_enabled'] ),
-			'report_emails'     => isset( $_POST['report_emails'] ) ? wp_unslash( $_POST['report_emails'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			'monitor_uptime'    => ! empty( $_POST['monitor_uptime'] ),
+			'report_enabled'         => ! empty( $_POST['report_enabled'] ),
+			'report_emails'          => isset( $_POST['report_emails'] ) ? wp_unslash( $_POST['report_emails'] ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'offsite_backup_enabled' => ! empty( $_POST['offsite_backup_enabled'] ),
+			'monitor_uptime'         => ! empty( $_POST['monitor_uptime'] ),
 			'monitor_sync'      => ! empty( $_POST['monitor_sync'] ),
 			'monitor_pagespeed' => ! empty( $_POST['monitor_pagespeed'] ),
 		);
@@ -424,6 +432,32 @@ class DW_WPM_Admin {
 		header( 'Content-Disposition: attachment; filename="' . $res['filename'] . '"' );
 		header( 'Content-Length: ' . strlen( $res['binary'] ) );
 		echo $res['binary']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		exit;
+	}
+
+	/**
+	 * Download a previously generated one-time dw-restore.php recovery script.
+	 */
+	public function handle_download_restore() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Unauthorized.', 'dw-wp-monitor' ) );
+		}
+
+		$token = isset( $_GET['token'] ) ? sanitize_key( wp_unslash( $_GET['token'] ) ) : '';
+		check_admin_referer( 'dw_wpm_dl_restore_' . $token );
+
+		$bundle = get_transient( 'dw_wpm_restore_dl_' . $token );
+		delete_transient( 'dw_wpm_restore_dl_' . $token );
+
+		if ( ! is_array( $bundle ) || empty( $bundle['code'] ) || empty( $bundle['filename'] ) ) {
+			wp_die( esc_html__( 'Restore script download expired. Please generate a new one from the Site Detail page.', 'dw-wp-monitor' ) );
+		}
+
+		nocache_headers();
+		header( 'Content-Type: application/octet-stream' );
+		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( $bundle['filename'] ) . '"' );
+		header( 'Content-Length: ' . strlen( $bundle['code'] ) );
+		echo $bundle['code']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		exit;
 	}
 
@@ -810,5 +844,141 @@ class DW_WPM_Admin {
 		}
 
 		wp_send_json_success( array( 'message' => sprintf( 'Deleted backup %s.', $filename ) ) );
+	}
+
+	/**
+	 * AJAX: Test off-site S3/R2/B2 bucket connection from Settings.
+	 */
+	public function ajax_test_s3() {
+		$this->verify_ajax();
+		$res = DW_WPM_S3_Client::test_connection();
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+		wp_send_json_success( array( 'message' => __( 'Bucket connection verified! Ready for off-site full backups.', 'dw-wp-monitor' ) ) );
+	}
+
+	/**
+	 * AJAX: Initialize an off-site full backup run for a site.
+	 */
+	public function ajax_offsite_start() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Offsite_Backup::start_run( $site );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+		wp_send_json_success( $res );
+	}
+
+	/**
+	 * AJAX: Execute the next step of an in-flight off-site full backup run.
+	 */
+	public function ajax_offsite_step() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Offsite_Backup::run_next_step( $site );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+		wp_send_json_success( $res );
+	}
+
+	/**
+	 * AJAX: List off-site snapshots for a site from R2/B2/S3.
+	 */
+	public function ajax_offsite_list() {
+		$this->verify_ajax();
+		$site_id = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$site    = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site ) {
+			wp_send_json_error( array( 'message' => __( 'Site not found.', 'dw-wp-monitor' ) ) );
+		}
+
+		$list = DW_WPM_Offsite_Backup::list_snapshots( $site );
+		if ( is_wp_error( $list ) ) {
+			wp_send_json_error( array( 'message' => $list->get_error_message() ) );
+		}
+		wp_send_json_success( array( 'snapshots' => $list ) );
+	}
+
+	/**
+	 * AJAX: Delete an off-site snapshot from R2/B2/S3.
+	 */
+	public function ajax_offsite_delete() {
+		$this->verify_ajax();
+		$site_id     = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$snapshot_id = isset( $_POST['snapshot_id'] ) ? sanitize_text_field( wp_unslash( $_POST['snapshot_id'] ) ) : '';
+		$site        = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site || '' === $snapshot_id ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid site or snapshot.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Offsite_Backup::delete_snapshot( $site, $snapshot_id );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+		wp_send_json_success( array( 'message' => sprintf( 'Deleted off-site snapshot %s.', $snapshot_id ) ) );
+	}
+
+	/**
+	 * AJAX: Generate a one-time dw-restore.php disaster recovery script and return PIN + download URL.
+	 */
+	public function ajax_generate_restore() {
+		$this->verify_ajax();
+		$site_id     = isset( $_POST['site_id'] ) ? (int) $_POST['site_id'] : 0;
+		$snapshot_id = isset( $_POST['snapshot_id'] ) ? sanitize_text_field( wp_unslash( $_POST['snapshot_id'] ) ) : '';
+		$site        = DW_WPM_DB::get_site( $site_id );
+		if ( ! $site || '' === $snapshot_id ) {
+			wp_send_json_error( array( 'message' => __( 'Invalid site or snapshot.', 'dw-wp-monitor' ) ) );
+		}
+
+		$res = DW_WPM_Restore_Generator::generate( $site, $snapshot_id );
+		if ( is_wp_error( $res ) ) {
+			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
+		}
+
+		try {
+			$token = bin2hex( random_bytes( 12 ) );
+		} catch ( Exception $e ) {
+			$token = strtolower( wp_generate_password( 24, false, false ) );
+		}
+
+		set_transient(
+			'dw_wpm_restore_dl_' . $token,
+			array(
+				'code'     => $res['code'],
+				'filename' => $res['filename'],
+			),
+			5 * MINUTE_IN_SECONDS
+		);
+
+		$dl_url = add_query_arg(
+			array(
+				'action'   => 'dw_wpm_download_restore',
+				'token'    => $token,
+				'_wpnonce' => wp_create_nonce( 'dw_wpm_dl_restore_' . $token ),
+			),
+			admin_url( 'admin-post.php' )
+		);
+
+		wp_send_json_success(
+			array(
+				'pin'          => $res['pin'],
+				'filename'     => $res['filename'],
+				'expires_utc'  => gmdate( 'Y-m-d H:i', $res['expires_at'] ) . ' UTC',
+				'download_url' => $dl_url,
+			)
+		);
 	}
 }

@@ -20,9 +20,12 @@ class DW_WPM_Cron {
 		add_action( 'dw_wpm_cron_pagespeed_weekly', array( 'DW_WPM_PageSpeed', 'start_weekly_queue' ) );
 		add_action( 'dw_wpm_cron_pagespeed_worker', array( 'DW_WPM_PageSpeed', 'process_next_in_queue' ) );
 		add_action( 'dw_wpm_cron_prune', array( 'DW_WPM_DB', 'prune_logs' ) );
+		add_action( 'dw_wpm_cron_prune', array( 'DW_WPM_Offsite_Backup', 'prune_all_orphans' ) );
 		add_action( 'dw_wpm_cron_monthly_reports', array( 'DW_WPM_Monthly_Report', 'maybe_send_scheduled_reports' ) );
 		add_action( 'dw_wpm_cron_backups_weekly', array( 'DW_WPM_Backup_Manager', 'start_weekly_queue' ) );
 		add_action( 'dw_wpm_cron_backups_worker', array( 'DW_WPM_Backup_Manager', 'process_next_in_queue' ) );
+		add_action( 'dw_wpm_cron_offsite_schedule', array( 'DW_WPM_Offsite_Backup', 'start_scheduled_queue' ) );
+		add_action( 'dw_wpm_cron_offsite_worker', array( 'DW_WPM_Offsite_Backup', 'process_cron_tick' ) );
 	}
 
 	/**
@@ -63,6 +66,10 @@ class DW_WPM_Cron {
 		$schedules['dw_wpm_12hours'] = array(
 			'interval' => 12 * HOUR_IN_SECONDS,
 			'display'  => __( 'Every 12 Hours (DW WP Monitor)', 'dw-wp-monitor' ),
+		);
+		$schedules['dw_wpm_monthly'] = array(
+			'interval' => 30 * DAY_IN_SECONDS,
+			'display'  => __( 'Monthly (DW WP Monitor)', 'dw-wp-monitor' ),
 		);
 		return $schedules;
 	}
@@ -133,6 +140,19 @@ class DW_WPM_Cron {
 				wp_schedule_event( $next_ts, 'weekly', 'dw_wpm_cron_backups_weekly' );
 			}
 		}
+
+		// 7. Scheduled off-site full backups (R2 / B2 / S3).
+		if ( DW_WPM_Settings::get( 'offsite_enabled', false ) && DW_WPM_S3_Client::is_configured() ) {
+			if ( ! wp_next_scheduled( 'dw_wpm_cron_offsite_schedule' ) ) {
+				$o_day  = (string) DW_WPM_Settings::get( 'offsite_day', 'saturday' );
+				$o_freq = ( 'monthly' === DW_WPM_Settings::get( 'offsite_frequency', 'weekly' ) ) ? 'dw_wpm_monthly' : 'weekly';
+				$next_o = strtotime( 'next ' . $o_day . ' 02:00:00 UTC' );
+				if ( ! $next_o ) {
+					$next_o = time() + WEEK_IN_SECONDS;
+				}
+				wp_schedule_event( $next_o, $o_freq, 'dw_wpm_cron_offsite_schedule' );
+			}
+		}
 	}
 
 	/**
@@ -148,6 +168,8 @@ class DW_WPM_Cron {
 			'dw_wpm_cron_monthly_reports',
 			'dw_wpm_cron_backups_weekly',
 			'dw_wpm_cron_backups_worker',
+			'dw_wpm_cron_offsite_schedule',
+			'dw_wpm_cron_offsite_worker',
 		);
 		foreach ( $hooks as $hook ) {
 			wp_clear_scheduled_hook( $hook );

@@ -98,9 +98,13 @@ $notice = isset( $_GET['notice'] ) ? sanitize_key( $_GET['notice'] ) : ''; // ph
 									<input type="checkbox" name="monitor_sync" value="1" <?php checked( $mon_sync, 1 ); ?> />
 									<strong><?php esc_html_e( 'Telemetry Sync', 'dw-wp-monitor' ); ?></strong> &mdash; <?php esc_html_e( 'Include in scheduled WordPress/plugin/theme syncs & weekly backups', 'dw-wp-monitor' ); ?>
 								</label>
-								<label style="display:block;">
+								<label style="display:block;margin-bottom:6px;">
 									<input type="checkbox" name="monitor_pagespeed" value="1" <?php checked( $mon_pagespeed, 1 ); ?> />
 									<strong><?php esc_html_e( 'PageSpeed Scans', 'dw-wp-monitor' ); ?></strong> &mdash; <?php esc_html_e( 'Include in weekly Google PageSpeed Insights assessments', 'dw-wp-monitor' ); ?>
+								</label>
+								<label style="display:block;">
+									<input type="checkbox" name="offsite_backup_enabled" value="1" <?php checked( $edit_site && ! empty( $edit_site->offsite_backup_enabled ) ? 1 : 0, 1 ); ?> />
+									<strong><?php esc_html_e( 'Off-Site Full Backups (R2 / B2 / S3)', 'dw-wp-monitor' ); ?></strong> &mdash; <?php esc_html_e( 'Push full disaster-recovery backups (incl. uploads & plugins) to off-site cloud storage', 'dw-wp-monitor' ); ?>
 								</label>
 							</fieldset>
 						</td>
@@ -217,6 +221,9 @@ $notice = isset( $_GET['notice'] ) ? sanitize_key( $_GET['notice'] ) : ''; // ph
 									}
 									if ( $s_ps ) {
 										echo '<span class="dw-badge dw-badge-green">PSI</span>';
+									}
+									if ( ! empty( $s->offsite_backup_enabled ) ) {
+										echo '<span class="dw-badge dw-badge-green">Off-Site</span>';
 									}
 									echo '</div>';
 								}

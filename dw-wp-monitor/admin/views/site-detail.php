@@ -190,6 +190,50 @@ foreach ( $themes as $t ) {
 		</div>
 	</div>
 
+	<!-- Off-Site Full Backups & Disaster Recovery Card -->
+	<div class="dw-wpm-card" id="offsite-backups" data-offsite-site-id="<?php echo (int) $site->id; ?>" data-s3-ready="<?php echo DW_WPM_S3_Client::is_configured() ? '1' : '0'; ?>">
+		<div class="dw-card-header">
+			<h2><?php esc_html_e( 'Off-Site Full Backups & Disaster Recovery (R2 / B2 / S3)', 'dw-wp-monitor' ); ?></h2>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;">
+				<?php if ( DW_WPM_S3_Client::is_configured() ) : ?>
+					<button type="button" class="button button-secondary dw-action-refresh-offsite" data-site-id="<?php echo (int) $site->id; ?>"><?php esc_html_e( 'Refresh Snapshots', 'dw-wp-monitor' ); ?></button>
+					<button type="button" class="button button-primary dw-action-run-offsite" data-site-id="<?php echo (int) $site->id; ?>" data-site-name="<?php echo esc_attr( $site->name ); ?>"><?php esc_html_e( 'Run Full Backup Now', 'dw-wp-monitor' ); ?></button>
+				<?php else : ?>
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=dw-wpm-settings' ) ); ?>" class="button button-secondary"><?php esc_html_e( 'Configure R2 / B2 in Settings', 'dw-wp-monitor' ); ?></a>
+				<?php endif; ?>
+			</div>
+		</div>
+		<div class="dw-env-grid" style="margin-bottom: 12px;">
+			<div><strong><?php esc_html_e( 'Scheduled Off-Site:', 'dw-wp-monitor' ); ?></strong>
+				<?php echo ! empty( $site->offsite_backup_enabled ) ? '<span class="dw-badge dw-badge-green">Enabled</span>' : '<span class="dw-badge dw-badge-muted">Optional (Off)</span>'; ?>
+				<a href="<?php echo esc_url( admin_url( 'admin.php?page=dw-wpm-sites&edit_site=' . (int) $site->id ) ); ?>" style="margin-left:6px;"><?php esc_html_e( 'Edit', 'dw-wp-monitor' ); ?></a>
+			</div>
+			<div><strong><?php esc_html_e( 'Last Off-Site Backup:', 'dw-wp-monitor' ); ?></strong>
+				<?php
+				if ( ! empty( $site->last_offsite_backup_at ) ) {
+					echo esc_html( $site->last_offsite_backup_at . ' UTC (' . size_format( (int) $site->last_offsite_backup_size, 1 ) . ')' );
+				} else {
+					echo '<span class="dw-muted">' . esc_html__( 'None yet', 'dw-wp-monitor' ) . '</span>';
+				}
+				?>
+			</div>
+			<div><strong><?php esc_html_e( 'Includes:', 'dw-wp-monitor' ); ?></strong> <?php esc_html_e( 'Full DB + Config + Themes + Plugins + Chunked Uploads', 'dw-wp-monitor' ); ?></div>
+		</div>
+
+		<div id="dw-wpm-offsite-log" class="dw-update-log" style="display:none;"></div>
+		<div id="dw-wpm-restore-pin-box" class="dw-wpm-alert-banner" style="display:none;background:#EBF4EE;border-color:#C7DFCF;border-left-color:#2F4F3E;color:#1D452D;"></div>
+
+		<div id="dw-wpm-offsite-list">
+			<?php if ( ! DW_WPM_S3_Client::is_configured() ) : ?>
+				<p class="dw-muted" style="margin:0;"><?php esc_html_e( 'Configure your Cloudflare R2 or Backblaze B2 credentials under Settings to store off-site full backups and generate one-file dw-restore.php recovery scripts.', 'dw-wp-monitor' ); ?></p>
+			<?php elseif ( '' === $agent_version || version_compare( $agent_version, '1.5.0', '<' ) ) : ?>
+				<p class="dw-muted" style="margin:0;"><?php esc_html_e( 'Update DW WP Monitor Agent on this site to v1.5.0+ to run chunked off-site full backups.', 'dw-wp-monitor' ); ?></p>
+			<?php else : ?>
+				<p class="dw-muted" style="margin:0;"><?php esc_html_e( 'Loading off-site snapshots...', 'dw-wp-monitor' ); ?></p>
+			<?php endif; ?>
+		</div>
+	</div>
+
 	<!-- Environment & Health Indicators -->
 	<div class="dw-wpm-card">
 		<div class="dw-card-header">

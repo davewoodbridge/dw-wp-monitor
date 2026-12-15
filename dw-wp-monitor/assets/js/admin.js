@@ -225,6 +225,128 @@
 			return;
 		}
 
+		// Refresh Off-Site Snapshots List
+		btn = e.target.closest('.dw-action-refresh-offsite');
+		if (btn) {
+			loadOffsiteList(btn.dataset.siteId);
+			return;
+		}
+
+		// Run Off-Site Full Backup (step-by-step live progress)
+		btn = e.target.closest('.dw-action-run-offsite');
+		if (btn) {
+			var oSiteId = btn.dataset.siteId;
+			var oSiteName = btn.dataset.siteName || 'this site';
+			var logBox = document.getElementById('dw-wpm-offsite-log');
+			if (logBox) {
+				logBox.style.display = 'block';
+				logBox.innerHTML = '';
+			}
+			function oLog(text, cls) {
+				if (!logBox) return;
+				var d = document.createElement('div');
+				if (cls) d.className = cls;
+				d.textContent = text;
+				logBox.appendChild(d);
+				logBox.scrollTop = logBox.scrollHeight;
+			}
+
+			setBtnBusy(btn, 'Initializing...');
+			oLog('Scanning ' + oSiteName + ' and preparing chunked off-site backup plan...');
+
+			ajaxPost('dw_wpm_offsite_start', { site_id: oSiteId })
+				.then(function (initRes) {
+					if (!initRes.success) {
+						throw new Error(initRes.data && initRes.data.message ? initRes.data.message : 'Init failed.');
+					}
+					var total = initRes.data.total_steps || 1;
+					oLog('Plan ready (' + total + ' parts). Starting direct stream uploads to R2/B2...', 'is-ok');
+
+					function runNext() {
+						return ajaxPost('dw_wpm_offsite_step', { site_id: oSiteId })
+							.then(function (stepRes) {
+								if (!stepRes.success) {
+									throw new Error(stepRes.data && stepRes.data.message ? stepRes.data.message : 'Step failed.');
+								}
+								var d = stepRes.data;
+								btn.textContent = 'Uploading (' + d.completed_steps + '/' + d.total_steps + ')...';
+								if (d.done) {
+									oLog('COMPLETE: Snapshot ' + d.snapshot_id + ' (' + d.total_size_text + ', ' + d.parts_count + ' parts) saved off-site!', 'is-ok');
+									showToast('Off-site full backup complete (' + d.total_size_text + ')!', 'success');
+									resetBtn(btn);
+									loadOffsiteList(oSiteId);
+									return;
+								}
+								oLog('  [' + d.completed_steps + '/' + d.total_steps + '] Uploaded ' + d.completed_label + ' (' + d.completed_size + '). Next: ' + d.next_label + '...', 'is-ok');
+								return runNext();
+							});
+					}
+					return runNext();
+				})
+				.catch(function (err) {
+					oLog('ERROR: ' + (err && err.message ? err.message : 'Backup failed.'), 'is-err');
+					showToast(err && err.message ? err.message : 'Off-site backup failed.', 'error');
+					resetBtn(btn);
+				});
+			return;
+		}
+
+		// Generate & Download single-file dw-restore.php with one-time PIN
+		btn = e.target.closest('.dw-action-generate-restore');
+		if (btn) {
+			var rSiteId = btn.dataset.siteId;
+			var snapId = btn.dataset.snapshotId;
+			setBtnBusy(btn, 'Generating...');
+			ajaxPost('dw_wpm_generate_restore', { site_id: rSiteId, snapshot_id: snapId })
+				.then(function (res) {
+					if (!res.success) {
+						showToast(res.data && res.data.message ? res.data.message : 'Failed to generate restore script.', 'error');
+						return;
+					}
+					var pinBox = document.getElementById('dw-wpm-restore-pin-box');
+					if (pinBox) {
+						pinBox.style.display = 'flex';
+						pinBox.innerHTML = '<div><strong>Restore Script Ready:</strong> Upload <code></code> to your target webroot and enter PIN <strong style="font-size:15px;letter-spacing:1px;"></strong> (valid until <span></span>).</div>';
+						pinBox.querySelector('code').textContent = res.data.filename;
+						pinBox.querySelectorAll('strong')[1].textContent = res.data.pin;
+						pinBox.querySelector('span').textContent = res.data.expires_utc;
+					}
+					showToast('Restore script generated! Downloading ' + res.data.filename + '...', 'success');
+					window.location.href = res.data.download_url;
+				})
+				.catch(function () {
+					showToast('Failed to generate restore script.', 'error');
+				})
+				.finally(function () {
+					resetBtn(btn);
+				});
+			return;
+		}
+
+		// Delete an off-site snapshot
+		btn = e.target.closest('.dw-action-delete-offsite');
+		if (btn) {
+			var dSnapId = btn.dataset.snapshotId;
+			if (!window.confirm('Permanently delete off-site snapshot "' + dSnapId + '" from your cloud bucket?')) {
+				return;
+			}
+			setBtnBusy(btn, 'Deleting...');
+			ajaxPost('dw_wpm_offsite_delete', { site_id: btn.dataset.siteId, snapshot_id: dSnapId })
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Deleted', res.success ? 'success' : 'error');
+					if (res.success) {
+						loadOffsiteList(btn.dataset.siteId);
+					} else {
+						resetBtn(btn);
+					}
+				})
+				.catch(function () {
+					showToast('Failed to delete off-site snapshot.', 'error');
+					resetBtn(btn);
+				});
+			return;
+		}
+
 		// Delete a specific backup snapshot
 		btn = e.target.closest('.dw-action-delete-backup');
 		if (btn) {
@@ -724,5 +846,100 @@
 	var backupsCard = document.getElementById('backups');
 	if (backupsCard && backupsCard.dataset.backupsSiteId) {
 		loadBackupsList(backupsCard.dataset.backupsSiteId);
+	}
+
+	// Settings "Test Bucket Connection" (R2 / B2 / S3)
+	var testS3Btn = document.getElementById('dw-wpm-test-s3');
+	if (testS3Btn) {
+		testS3Btn.addEventListener('click', function () {
+			setBtnBusy(testS3Btn, 'Testing...');
+			ajaxPost('dw_wpm_test_s3', {})
+				.then(function (res) {
+					showToast(res.data && res.data.message ? res.data.message : 'Done', res.success ? 'success' : 'error');
+				})
+				.catch(function () {
+					showToast('Bucket connection test failed.', 'error');
+				})
+				.finally(function () {
+					resetBtn(testS3Btn);
+				});
+		});
+	}
+
+	// Load off-site snapshots list on Site Detail page
+	function loadOffsiteList(siteId) {
+		var container = document.getElementById('dw-wpm-offsite-list');
+		if (!container || !siteId) {
+			return;
+		}
+		container.innerHTML = '<p class="dw-muted" style="margin:0;">Loading off-site snapshots...</p>';
+
+		ajaxPost('dw_wpm_offsite_list', { site_id: siteId })
+			.then(function (res) {
+				if (!res.success) {
+					container.innerHTML = '<p class="dw-muted" style="margin:0;">' + (res.data && res.data.message ? res.data.message : 'Could not load off-site snapshots.') + '</p>';
+					return;
+				}
+				var list = res.data.snapshots || [];
+				if (!list.length) {
+					container.innerHTML = '<p class="dw-muted" style="margin:0;">No off-site full backups stored for this site yet. Click "Run Full Backup Now" to create your first disaster-recovery snapshot.</p>';
+					return;
+				}
+				var table = document.createElement('table');
+				table.className = 'dw-wpm-table';
+				table.innerHTML = '<thead><tr><th>Snapshot</th><th>Completed (UTC)</th><th>Parts</th><th>Total Size</th><th class="dw-col-actions">Actions</th></tr></thead><tbody></tbody>';
+				var tbody = table.querySelector('tbody');
+				list.forEach(function (s) {
+					var tr = document.createElement('tr');
+					var td1 = document.createElement('td');
+					td1.innerHTML = '<code></code>';
+					td1.querySelector('code').textContent = s.snapshot_id;
+
+					var td2 = document.createElement('td');
+					td2.textContent = s.created_at;
+
+					var td3 = document.createElement('td');
+					td3.textContent = s.parts_count + ' file(s)';
+
+					var td4 = document.createElement('td');
+					td4.textContent = s.size_human;
+
+					var td5 = document.createElement('td');
+					td5.className = 'dw-col-actions';
+
+					var dl = document.createElement('button');
+					dl.type = 'button';
+					dl.className = 'button button-small button-primary dw-action-generate-restore';
+					dl.dataset.siteId = siteId;
+					dl.dataset.snapshotId = s.snapshot_id;
+					dl.textContent = 'Download dw-restore.php';
+					td5.appendChild(dl);
+
+					var del = document.createElement('button');
+					del.type = 'button';
+					del.className = 'button button-small button-link-delete dw-action-delete-offsite';
+					del.dataset.siteId = siteId;
+					del.dataset.snapshotId = s.snapshot_id;
+					del.textContent = 'Delete';
+					td5.appendChild(del);
+
+					tr.appendChild(td1);
+					tr.appendChild(td2);
+					tr.appendChild(td3);
+					tr.appendChild(td4);
+					tr.appendChild(td5);
+					tbody.appendChild(tr);
+				});
+				container.innerHTML = '';
+				container.appendChild(table);
+			})
+			.catch(function () {
+				container.innerHTML = '<p class="dw-muted" style="margin:0;">Could not load off-site snapshots.</p>';
+			});
+	}
+
+	var offsiteCard = document.getElementById('offsite-backups');
+	if (offsiteCard && offsiteCard.dataset.offsiteSiteId && offsiteCard.dataset.s3Ready === '1') {
+		loadOffsiteList(offsiteCard.dataset.offsiteSiteId);
 	}
 })();

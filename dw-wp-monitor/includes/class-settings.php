@@ -48,6 +48,16 @@ class DW_WPM_Settings {
 			'backups_include_plugins'   => false,
 			'backups_retention_count'   => 4,
 			'backups_before_update'     => false,
+			'offsite_enabled'           => false,
+			'offsite_provider'          => 'r2',
+			'offsite_endpoint'          => '',
+			'offsite_bucket'            => '',
+			'offsite_region'            => 'auto',
+			'offsite_access_key'        => '',
+			'offsite_secret_key'        => '',
+			'offsite_frequency'         => 'weekly',
+			'offsite_day'               => 'saturday',
+			'offsite_retention_count'   => 2,
 		);
 	}
 
@@ -126,6 +136,28 @@ class DW_WPM_Settings {
 			$backup_day = 'sunday';
 		}
 
+		$offsite_day = isset( $raw['offsite_day'] ) ? sanitize_key( $raw['offsite_day'] ) : 'saturday';
+		if ( ! in_array( $offsite_day, $allowed_days, true ) ) {
+			$offsite_day = 'saturday';
+		}
+
+		$offsite_provider = isset( $raw['offsite_provider'] ) ? sanitize_key( $raw['offsite_provider'] ) : 'r2';
+		if ( ! in_array( $offsite_provider, array( 'r2', 'b2', 's3' ), true ) ) {
+			$offsite_provider = 'r2';
+		}
+
+		$offsite_freq = isset( $raw['offsite_frequency'] ) ? sanitize_key( $raw['offsite_frequency'] ) : 'weekly';
+		if ( ! in_array( $offsite_freq, array( 'weekly', 'monthly' ), true ) ) {
+			$offsite_freq = 'weekly';
+		}
+
+		// Preserve existing encrypted S3 secret key if left blank on save.
+		$existing_all   = self::get_all();
+		$new_secret_raw = isset( $raw['offsite_secret_key'] ) ? trim( (string) $raw['offsite_secret_key'] ) : '';
+		$offsite_secret = '' !== $new_secret_raw
+			? DW_WPM_Crypto::encrypt( $new_secret_raw )
+			: ( isset( $existing_all['offsite_secret_key'] ) ? (string) $existing_all['offsite_secret_key'] : '' );
+
 		// Sanitize comma-separated email list.
 		$emails_raw = isset( $raw['alerts_email_to'] ) ? (string) $raw['alerts_email_to'] : '';
 		$emails     = array();
@@ -167,6 +199,16 @@ class DW_WPM_Settings {
 			'backups_include_plugins'   => ! empty( $raw['backups_include_plugins'] ),
 			'backups_retention_count'   => max( 1, min( 20, isset( $raw['backups_retention_count'] ) ? (int) $raw['backups_retention_count'] : 4 ) ),
 			'backups_before_update'     => ! empty( $raw['backups_before_update'] ),
+			'offsite_enabled'           => ! empty( $raw['offsite_enabled'] ),
+			'offsite_provider'          => $offsite_provider,
+			'offsite_endpoint'          => isset( $raw['offsite_endpoint'] ) ? esc_url_raw( trim( (string) $raw['offsite_endpoint'] ) ) : '',
+			'offsite_bucket'            => isset( $raw['offsite_bucket'] ) ? sanitize_text_field( trim( (string) $raw['offsite_bucket'] ) ) : '',
+			'offsite_region'            => isset( $raw['offsite_region'] ) ? sanitize_text_field( trim( (string) $raw['offsite_region'] ) ) : 'auto',
+			'offsite_access_key'        => isset( $raw['offsite_access_key'] ) ? sanitize_text_field( trim( (string) $raw['offsite_access_key'] ) ) : '',
+			'offsite_secret_key'        => $offsite_secret,
+			'offsite_frequency'         => $offsite_freq,
+			'offsite_day'               => $offsite_day,
+			'offsite_retention_count'   => max( 1, min( 12, isset( $raw['offsite_retention_count'] ) ? (int) $raw['offsite_retention_count'] : 2 ) ),
 		);
 
 		update_option( self::OPTION_KEY, $clean, false );

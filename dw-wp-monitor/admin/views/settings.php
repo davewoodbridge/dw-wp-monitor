@@ -13,6 +13,7 @@ $next_uptime    = wp_next_scheduled( 'dw_wpm_cron_uptime' );
 $next_sync      = wp_next_scheduled( 'dw_wpm_cron_sync' );
 $next_pagespeed = wp_next_scheduled( 'dw_wpm_cron_pagespeed_weekly' );
 $next_backup    = wp_next_scheduled( 'dw_wpm_cron_backups_weekly' );
+$next_offsite   = wp_next_scheduled( 'dw_wpm_cron_offsite_schedule' );
 ?>
 <div class="wrap dw-wpm-wrap">
 	<h1><?php esc_html_e( 'DW WP Monitor Settings', 'dw-wp-monitor' ); ?></h1>
@@ -306,6 +307,89 @@ $next_backup    = wp_next_scheduled( 'dw_wpm_cron_backups_weekly' );
 					<td>
 						<input type="number" id="backups_retention_count" name="backups_retention_count" min="1" max="20" value="<?php echo (int) $settings['backups_retention_count']; ?>" class="small-text" />
 						<p class="description"><?php esc_html_e( 'Older backup zips on each site are automatically deleted after a new snapshot completes.', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- Off-Site Full Backups (S3 / R2 / B2) -->
+		<div class="dw-wpm-card">
+			<h2><?php esc_html_e( 'Off-Site Full Backups & Disaster Recovery (Cloudflare R2 / Backblaze B2 / S3)', 'dw-wp-monitor' ); ?></h2>
+			<p class="dw-muted" style="margin-top:-6px;margin-bottom:14px;">
+				<?php esc_html_e( 'Pushes full chunked backups (Database, Config, Themes, Plugins, and Uploads) directly from each opted-in site to your S3-compatible bucket via 15-minute pre-signed URLs. Master keys never leave this Hub.', 'dw-wp-monitor' ); ?>
+			</p>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Enable Scheduled Off-Site Backups', 'dw-wp-monitor' ); ?></th>
+					<td>
+						<label>
+							<input type="checkbox" name="offsite_enabled" value="1" <?php checked( ! empty( $settings['offsite_enabled'] ) ); ?> />
+							<?php esc_html_e( 'Automatically run full off-site backups on schedule for sites with Off-Site Backups enabled', 'dw-wp-monitor' ); ?>
+						</label>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_provider"><?php esc_html_e( 'Storage Provider', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<select name="offsite_provider" id="offsite_provider">
+							<option value="r2" <?php selected( $settings['offsite_provider'], 'r2' ); ?>><?php esc_html_e( 'Cloudflare R2 (Recommended — 10 GB Free, $0 Egress)', 'dw-wp-monitor' ); ?></option>
+							<option value="b2" <?php selected( $settings['offsite_provider'], 'b2' ); ?>><?php esc_html_e( 'Backblaze B2 (10 GB Free, $0.006/GB)', 'dw-wp-monitor' ); ?></option>
+							<option value="s3" <?php selected( $settings['offsite_provider'], 's3' ); ?>><?php esc_html_e( 'Custom S3-Compatible', 'dw-wp-monitor' ); ?></option>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_endpoint"><?php esc_html_e( 'S3 Endpoint URL', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="url" id="offsite_endpoint" name="offsite_endpoint" value="<?php echo esc_attr( $settings['offsite_endpoint'] ); ?>" class="regular-text code" placeholder="https://<account-id>.r2.cloudflarestorage.com" />
+						<p class="description"><?php esc_html_e( 'Cloudflare R2: https://<account-id>.r2.cloudflarestorage.com · Backblaze B2: https://s3.us-west-004.backblazeb2.com', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_bucket"><?php esc_html_e( 'Bucket Name', 'dw-wp-monitor' ); ?></label></th>
+					<td><input type="text" id="offsite_bucket" name="offsite_bucket" value="<?php echo esc_attr( $settings['offsite_bucket'] ); ?>" class="regular-text code" placeholder="dw-wp-backups" /></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_region"><?php esc_html_e( 'Region', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="text" id="offsite_region" name="offsite_region" value="<?php echo esc_attr( $settings['offsite_region'] ); ?>" class="regular-text code" placeholder="auto" />
+						<p class="description"><?php esc_html_e( 'Use "auto" for Cloudflare R2, or your B2/S3 region (e.g. us-west-004, us-east-1).', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_access_key"><?php esc_html_e( 'Access Key ID', 'dw-wp-monitor' ); ?></label></th>
+					<td><input type="text" id="offsite_access_key" name="offsite_access_key" value="<?php echo esc_attr( $settings['offsite_access_key'] ); ?>" class="regular-text code" autocomplete="off" /></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_secret_key"><?php esc_html_e( 'Secret Access Key', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="password" id="offsite_secret_key" name="offsite_secret_key" value="" class="regular-text code" autocomplete="new-password" placeholder="<?php echo ! empty( $settings['offsite_secret_key'] ) ? esc_attr__( 'Saved (leave blank to keep existing key)', 'dw-wp-monitor' ) : esc_attr__( 'Enter Secret Access Key', 'dw-wp-monitor' ); ?>" />
+						<button type="button" class="button button-secondary" id="dw-wpm-test-s3" style="margin-left:6px;"><?php esc_html_e( 'Test Bucket Connection', 'dw-wp-monitor' ); ?></button>
+						<p class="description"><?php esc_html_e( 'Encrypted at rest using AES-256-CBC. Save settings before clicking Test Bucket Connection.', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_frequency"><?php esc_html_e( 'Schedule & Day (02:00 UTC)', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<select name="offsite_frequency" id="offsite_frequency">
+							<option value="weekly" <?php selected( $settings['offsite_frequency'], 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'dw-wp-monitor' ); ?></option>
+							<option value="monthly" <?php selected( $settings['offsite_frequency'], 'monthly' ); ?>><?php esc_html_e( 'Monthly', 'dw-wp-monitor' ); ?></option>
+						</select>
+						<select name="offsite_day" id="offsite_day" style="margin-left:6px;">
+							<?php foreach ( array( 'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday' ) as $day ) : ?>
+								<option value="<?php echo esc_attr( $day ); ?>" <?php selected( $settings['offsite_day'], $day ); ?>><?php echo esc_html( ucfirst( $day ) ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<?php if ( $next_offsite ) : ?>
+							<p class="description"><?php echo esc_html( 'Next scheduled off-site backup: ' . gmdate( 'Y-m-d H:i:s', $next_offsite ) . ' UTC' ); ?></p>
+						<?php endif; ?>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_retention_count"><?php esc_html_e( 'Off-Site Snapshots to Keep Per Site', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<input type="number" id="offsite_retention_count" name="offsite_retention_count" min="1" max="12" value="<?php echo (int) $settings['offsite_retention_count']; ?>" class="small-text" />
+						<p class="description"><?php esc_html_e( 'Older snapshots and any incomplete/orphaned uploads older than 24 hours are automatically pruned from your bucket.', 'dw-wp-monitor' ); ?></p>
 					</td>
 				</tr>
 			</table>

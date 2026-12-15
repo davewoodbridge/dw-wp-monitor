@@ -25,6 +25,7 @@ delete_option( 'dw_wpm_settings' );
 delete_option( 'dw_wpm_db_version' );
 delete_option( 'dw_wpm_pagespeed_queue' );
 delete_option( 'dw_wpm_backup_queue' );
+delete_option( 'dw_wpm_offsite_cron_state' );
 
 $hooks = array(
 	'dw_wpm_cron_uptime',
@@ -35,6 +36,8 @@ $hooks = array(
 	'dw_wpm_cron_monthly_reports',
 	'dw_wpm_cron_backups_weekly',
 	'dw_wpm_cron_backups_worker',
+	'dw_wpm_cron_offsite_schedule',
+	'dw_wpm_cron_offsite_worker',
 );
 foreach ( $hooks as $hook ) {
 	wp_clear_scheduled_hook( $hook );

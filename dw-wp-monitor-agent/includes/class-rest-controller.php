@@ -132,6 +132,36 @@ class DW_WPM_Agent_REST_Controller {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/full-backup/init',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_full_backup_init' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/full-backup/part',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_full_backup_part' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/full-backup/cleanup',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle_full_backup_cleanup' ),
+				'permission_callback' => array( 'DW_WPM_Agent_Auth', 'authenticate_request' ),
+			)
+		);
 	}
 
 	/**
@@ -843,5 +873,61 @@ class DW_WPM_Agent_REST_Controller {
 		header( 'Content-Length: ' . filesize( $path ) );
 		readfile( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile
 		exit;
+	}
+
+	/**
+	 * Handle POST /full-backup/init — scan uploads into chunks and return run plan.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function handle_full_backup_init() {
+		$res = DW_WPM_Agent_Full_Backup::init_run();
+		if ( is_wp_error( $res ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => $res->get_error_message(),
+				),
+				200
+			);
+		}
+		return new WP_REST_Response( array_merge( array( 'success' => true ), $res ), 200 );
+	}
+
+	/**
+	 * Handle POST /full-backup/part — build one part and stream it to pre-signed PUT URL.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_full_backup_part( WP_REST_Request $request ) {
+		$run_id      = sanitize_text_field( (string) $request->get_param( 'run_id' ) );
+		$part_type   = sanitize_key( (string) $request->get_param( 'part_type' ) );
+		$batch_index = (int) $request->get_param( 'batch_index' );
+		$put_url     = (string) $request->get_param( 'put_url' );
+
+		$res = DW_WPM_Agent_Full_Backup::build_and_upload_part( $run_id, $part_type, $batch_index, $put_url );
+		if ( is_wp_error( $res ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'error'   => $res->get_error_message(),
+				),
+				200
+			);
+		}
+		return new WP_REST_Response( array_merge( array( 'success' => true ), $res ), 200 );
+	}
+
+	/**
+	 * Handle POST /full-backup/cleanup — remove temporary staging plan file.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle_full_backup_cleanup( WP_REST_Request $request ) {
+		$run_id = sanitize_text_field( (string) $request->get_param( 'run_id' ) );
+		DW_WPM_Agent_Full_Backup::cleanup_run( $run_id );
+		return new WP_REST_Response( array( 'success' => true ), 200 );
 	}
 }
