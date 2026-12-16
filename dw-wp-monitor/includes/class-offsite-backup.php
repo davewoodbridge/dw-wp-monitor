@@ -251,6 +251,8 @@ class DW_WPM_Offsite_Backup {
 
 		// Enforce retention + prune any orphaned partial snapshots > 24h old.
 		self::prune_site_snapshots( $site );
+		DW_WPM_S3_Client::clear_usage_cache();
+		self::check_storage_quota( true );
 
 		return array(
 			'done'            => true,
@@ -390,6 +392,8 @@ class DW_WPM_Offsite_Backup {
 		$res    = DW_WPM_S3_Client::delete_prefix( $prefix );
 		if ( ! is_wp_error( $res ) ) {
 			DW_WPM_DB::log_activity( $site->id, 'offsite_backup_deleted', 'info', 'Deleted off-site snapshot ' . $snapshot_id . '.' );
+			DW_WPM_S3_Client::clear_usage_cache();
+			self::check_storage_quota( true );
 		}
 		return $res;
 	}
@@ -481,6 +485,61 @@ class DW_WPM_Offsite_Backup {
 				self::prune_site_snapshots( $site );
 			}
 		}
+		self::check_storage_quota( true );
+	}
+
+	/**
+	 * Check S3/R2 storage usage against the configured warning threshold (default 8 GB / 10 GB)
+	 * and trigger a dashboard notice + rate-limited email notification when approaching the limit.
+	 *
+	 * @param bool $force_refresh Bypass cached usage.
+	 * @return array|WP_Error
+	 */
+	public static function check_storage_quota( $force_refresh = false ) {
+		if ( ! DW_WPM_S3_Client::is_configured() ) {
+			delete_option( 'dw_wpm_s3_quota_warning' );
+			return array();
+		}
+
+		$usage = DW_WPM_S3_Client::get_bucket_usage( $force_refresh );
+		if ( is_wp_error( $usage ) ) {
+			return $usage;
+		}
+
+		$warn_gb    = max( 0.5, (float) DW_WPM_Settings::get( 'offsite_warn_gb', 8.0 ) );
+		$warn_bytes = (int) round( $warn_gb * 1000000000 );
+
+		if ( (int) $usage['total_bytes'] >= $warn_bytes ) {
+			update_option(
+				'dw_wpm_s3_quota_warning',
+				array(
+					'total_human'  => $usage['total_human'],
+					'total_gb'     => $usage['total_gb'],
+					'limit_gb'     => $usage['limit_gb'],
+					'warn_gb'      => $warn_gb,
+					'percent_used' => $usage['percent_used'],
+					'checked_at'   => $usage['checked_at'],
+				),
+				false
+			);
+
+			// Email at most once every 7 days while over the warning threshold.
+			if ( ! get_transient( 'dw_wpm_s3_warn_emailed' ) ) {
+				DW_WPM_Notifier::notify_storage_warning( $usage, $warn_gb );
+				DW_WPM_DB::log_activity(
+					0,
+					'offsite_quota_warning',
+					'warning',
+					sprintf( 'Off-site S3 storage reached %s (%.1f%% of %.1f GB limit).', $usage['total_human'], $usage['percent_used'], $usage['limit_gb'] )
+				);
+				set_transient( 'dw_wpm_s3_warn_emailed', 1, 7 * DAY_IN_SECONDS );
+			}
+		} else {
+			delete_option( 'dw_wpm_s3_quota_warning' );
+			delete_transient( 'dw_wpm_s3_warn_emailed' );
+		}
+
+		return $usage;
 	}
 
 	/**

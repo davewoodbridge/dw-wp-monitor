@@ -313,11 +313,61 @@ $next_offsite   = wp_next_scheduled( 'dw_wpm_cron_offsite_schedule' );
 		</div>
 
 		<!-- Off-Site Full Backups (S3 / R2 / B2) -->
-		<div class="dw-wpm-card">
+		<div class="dw-wpm-card" id="dw-wpm-s3-storage">
 			<h2><?php esc_html_e( 'Off-Site Full Backups & Disaster Recovery (Cloudflare R2 / Backblaze B2 / S3)', 'dw-wp-monitor' ); ?></h2>
 			<p class="dw-muted" style="margin-top:-6px;margin-bottom:14px;">
 				<?php esc_html_e( 'Pushes full chunked backups (Database, Config, Themes, Plugins, and Uploads) directly from each opted-in site to your S3-compatible bucket via 15-minute pre-signed URLs. Master keys never leave this Hub.', 'dw-wp-monitor' ); ?>
 			</p>
+
+			<?php if ( DW_WPM_S3_Client::is_configured() ) : ?>
+				<?php
+				$cached_usage = get_transient( 'dw_wpm_s3_usage_cache' );
+				$limit_gb     = (float) $settings['offsite_limit_gb'];
+				$warn_gb      = (float) $settings['offsite_warn_gb'];
+				?>
+				<div class="dw-s3-usage-box" id="dw-wpm-s3-usage-box" data-autoload="<?php echo is_array( $cached_usage ) ? '0' : '1'; ?>">
+					<div class="dw-s3-usage-header">
+						<div>
+							<strong><?php esc_html_e( 'Current Bucket Storage Usage', 'dw-wp-monitor' ); ?></strong>
+							<span id="dw-s3-usage-summary" style="margin-left:8px;">
+								<?php if ( is_array( $cached_usage ) ) : ?>
+									<strong><?php echo esc_html( $cached_usage['total_human'] ); ?></strong>
+									<?php echo esc_html( sprintf( ' / %.1f GB (%.1f%% · %d files)', (float) $cached_usage['limit_gb'], (float) $cached_usage['percent_used'], (int) $cached_usage['object_count'] ) ); ?>
+								<?php else : ?>
+									<span class="dw-muted"><?php esc_html_e( 'Calculating...', 'dw-wp-monitor' ); ?></span>
+								<?php endif; ?>
+							</span>
+						</div>
+						<button type="button" class="button button-small" id="dw-wpm-refresh-s3-usage"><?php esc_html_e( 'Refresh Usage', 'dw-wp-monitor' ); ?></button>
+					</div>
+					<?php
+					$pct       = is_array( $cached_usage ) ? min( 100.0, (float) $cached_usage['percent_used'] ) : 0.0;
+					$bar_class = ( is_array( $cached_usage ) && (float) $cached_usage['total_gb'] >= $warn_gb )
+						? ( $pct >= 95.0 ? 'is-red' : 'is-amber' )
+						: 'is-green';
+					?>
+					<div class="dw-s3-bar-track">
+						<div class="dw-s3-bar-fill <?php echo esc_attr( $bar_class ); ?>" id="dw-s3-bar-fill" style="width: <?php echo esc_attr( $pct ); ?>%;"></div>
+					</div>
+					<div class="dw-s3-usage-meta" id="dw-s3-usage-meta">
+						<?php if ( is_array( $cached_usage ) ) : ?>
+							<?php echo esc_html( 'Last checked: ' . $cached_usage['checked_at'] . ' UTC' ); ?>
+							<?php if ( ! empty( $cached_usage['by_site'] ) ) : ?>
+								&middot;
+								<?php
+								$parts = array();
+								foreach ( array_slice( $cached_usage['by_site'], 0, 6 ) as $bs ) {
+									$parts[] = $bs['prefix'] . ': ' . $bs['size_human'];
+								}
+								echo esc_html( implode( ' · ', $parts ) );
+								?>
+							<?php endif; ?>
+						<?php else : ?>
+							<?php esc_html_e( 'Click Refresh Usage to query your bucket.', 'dw-wp-monitor' ); ?>
+						<?php endif; ?>
+					</div>
+				</div>
+			<?php endif; ?>
 			<table class="form-table" role="presentation">
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Enable Scheduled Off-Site Backups', 'dw-wp-monitor' ); ?></th>
@@ -390,6 +440,20 @@ $next_offsite   = wp_next_scheduled( 'dw_wpm_cron_offsite_schedule' );
 					<td>
 						<input type="number" id="offsite_retention_count" name="offsite_retention_count" min="1" max="12" value="<?php echo (int) $settings['offsite_retention_count']; ?>" class="small-text" />
 						<p class="description"><?php esc_html_e( 'Older snapshots and any incomplete/orphaned uploads older than 24 hours are automatically pruned from your bucket.', 'dw-wp-monitor' ); ?></p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="offsite_limit_gb"><?php esc_html_e( 'Storage Limit & Warning Alert (GB)', 'dw-wp-monitor' ); ?></label></th>
+					<td>
+						<label>
+							<?php esc_html_e( 'Warn at:', 'dw-wp-monitor' ); ?>
+							<input type="number" id="offsite_warn_gb" name="offsite_warn_gb" min="0.5" max="10000" step="0.5" value="<?php echo esc_attr( $settings['offsite_warn_gb'] ); ?>" class="small-text" /> GB
+						</label>
+						<label style="margin-left: 14px;">
+							<?php esc_html_e( 'Tier Limit:', 'dw-wp-monitor' ); ?>
+							<input type="number" id="offsite_limit_gb" name="offsite_limit_gb" min="1" max="10000" step="0.5" value="<?php echo esc_attr( $settings['offsite_limit_gb'] ); ?>" class="small-text" /> GB
+						</label>
+						<p class="description"><?php esc_html_e( 'Shows a dashboard warning banner and sends an email alert (max once per 7 days) when bucket usage reaches the warning threshold (default: 8 GB of Cloudflare R2\'s 10 GB free tier).', 'dw-wp-monitor' ); ?></p>
 					</td>
 				</tr>
 			</table>

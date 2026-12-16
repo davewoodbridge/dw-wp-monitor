@@ -866,6 +866,63 @@
 		});
 	}
 
+	// Settings S3 Storage Usage meter loader & refresh
+	function refreshS3Usage(force, btn) {
+		var summaryEl = document.getElementById('dw-s3-usage-summary');
+		var barEl = document.getElementById('dw-s3-bar-fill');
+		var metaEl = document.getElementById('dw-s3-usage-meta');
+		if (!summaryEl || !barEl || !metaEl) {
+			return;
+		}
+		if (btn) {
+			setBtnBusy(btn, 'Refreshing...');
+		}
+		ajaxPost('dw_wpm_s3_usage', { force: force ? '1' : '0' })
+			.then(function (res) {
+				if (!res.success || !res.data || !res.data.usage) {
+					summaryEl.textContent = res.data && res.data.message ? res.data.message : 'Could not fetch usage.';
+					return;
+				}
+				var u = res.data.usage;
+				var warnGb = parseFloat(res.data.warn_gb || 8.0);
+				var pct = Math.min(100, parseFloat(u.percent_used || 0));
+				summaryEl.innerHTML = '<strong></strong> ' + ' / ' + parseFloat(u.limit_gb).toFixed(1) + ' GB (' + parseFloat(u.percent_used).toFixed(1) + '% · ' + u.object_count + ' files)';
+				summaryEl.querySelector('strong').textContent = u.total_human;
+
+				barEl.style.width = pct + '%';
+				barEl.className = 'dw-s3-bar-fill ' + (parseFloat(u.total_gb) >= warnGb ? (pct >= 95 ? 'is-red' : 'is-amber') : 'is-green');
+
+				var metaText = 'Last checked: ' + u.checked_at + ' UTC';
+				if (u.by_site && u.by_site.length) {
+					var parts = u.by_site.slice(0, 6).map(function (s) { return s.prefix + ': ' + s.size_human; });
+					metaText += ' · ' + parts.join(' · ');
+				}
+				metaEl.textContent = metaText;
+				if (force) {
+					showToast('Storage usage refreshed: ' + u.total_human + ' (' + parseFloat(u.percent_used).toFixed(1) + '%)', 'success');
+				}
+			})
+			.catch(function () {
+				summaryEl.textContent = 'Failed to fetch bucket usage.';
+			})
+			.finally(function () {
+				if (btn) {
+					resetBtn(btn);
+				}
+			});
+	}
+
+	var refreshS3Btn = document.getElementById('dw-wpm-refresh-s3-usage');
+	if (refreshS3Btn) {
+		refreshS3Btn.addEventListener('click', function () {
+			refreshS3Usage(true, refreshS3Btn);
+		});
+	}
+	var s3UsageBox = document.getElementById('dw-wpm-s3-usage-box');
+	if (s3UsageBox && s3UsageBox.dataset.autoload === '1') {
+		refreshS3Usage(false, null);
+	}
+
 	// Load off-site snapshots list on Site Detail page
 	function loadOffsiteList(siteId) {
 		var container = document.getElementById('dw-wpm-offsite-list');

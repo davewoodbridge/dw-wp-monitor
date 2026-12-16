@@ -26,6 +26,7 @@ delete_option( 'dw_wpm_db_version' );
 delete_option( 'dw_wpm_pagespeed_queue' );
 delete_option( 'dw_wpm_backup_queue' );
 delete_option( 'dw_wpm_offsite_cron_state' );
+delete_option( 'dw_wpm_s3_quota_warning' );
 
 $hooks = array(
 	'dw_wpm_cron_uptime',

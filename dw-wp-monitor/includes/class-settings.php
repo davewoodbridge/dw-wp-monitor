@@ -58,6 +58,8 @@ class DW_WPM_Settings {
 			'offsite_frequency'         => 'weekly',
 			'offsite_day'               => 'saturday',
 			'offsite_retention_count'   => 2,
+			'offsite_limit_gb'          => 10.0,
+			'offsite_warn_gb'           => 8.0,
 		);
 	}
 
@@ -209,6 +211,8 @@ class DW_WPM_Settings {
 			'offsite_frequency'         => $offsite_freq,
 			'offsite_day'               => $offsite_day,
 			'offsite_retention_count'   => max( 1, min( 12, isset( $raw['offsite_retention_count'] ) ? (int) $raw['offsite_retention_count'] : 2 ) ),
+			'offsite_limit_gb'          => max( 1.0, min( 10000.0, isset( $raw['offsite_limit_gb'] ) ? (float) $raw['offsite_limit_gb'] : 10.0 ) ),
+			'offsite_warn_gb'           => max( 0.5, min( 10000.0, isset( $raw['offsite_warn_gb'] ) ? (float) $raw['offsite_warn_gb'] : 8.0 ) ),
 		);
 
 		update_option( self::OPTION_KEY, $clean, false );

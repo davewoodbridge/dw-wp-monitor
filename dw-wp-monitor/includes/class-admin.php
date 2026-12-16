@@ -43,6 +43,7 @@ class DW_WPM_Admin {
 		add_action( 'wp_ajax_dw_wpm_list_backups', array( $this, 'ajax_list_backups' ) );
 		add_action( 'wp_ajax_dw_wpm_delete_backup', array( $this, 'ajax_delete_backup' ) );
 		add_action( 'wp_ajax_dw_wpm_test_s3', array( $this, 'ajax_test_s3' ) );
+		add_action( 'wp_ajax_dw_wpm_s3_usage', array( $this, 'ajax_s3_usage' ) );
 		add_action( 'wp_ajax_dw_wpm_offsite_start', array( $this, 'ajax_offsite_start' ) );
 		add_action( 'wp_ajax_dw_wpm_offsite_step', array( $this, 'ajax_offsite_step' ) );
 		add_action( 'wp_ajax_dw_wpm_offsite_list', array( $this, 'ajax_offsite_list' ) );
@@ -162,23 +163,39 @@ class DW_WPM_Admin {
 		}
 
 		$alert_count = DW_WPM_DB::get_alert_count();
-		if ( $alert_count <= 0 ) {
-			return;
+		if ( $alert_count > 0 ) {
+			printf(
+				'<div class="notice notice-error"><p><strong>%s:</strong> %s <a href="%s">%s</a></p></div>',
+				esc_html__( 'DW WP Monitor Alert', 'dw-wp-monitor' ),
+				esc_html(
+					sprintf(
+						/* translators: %d: number of flagged sites */
+						_n( '%d monitored site currently has an active downtime or PageSpeed alert.', '%d monitored sites currently have active downtime or PageSpeed alerts.', $alert_count, 'dw-wp-monitor' ),
+						$alert_count
+					)
+				),
+				esc_url( admin_url( 'admin.php?page=dw-wpm-dashboard' ) ),
+				esc_html__( 'View Monitor Dashboard &rarr;', 'dw-wp-monitor' )
+			);
 		}
 
-		printf(
-			'<div class="notice notice-error"><p><strong>%s:</strong> %s <a href="%s">%s</a></p></div>',
-			esc_html__( 'DW WP Monitor Alert', 'dw-wp-monitor' ),
-			esc_html(
-				sprintf(
-					/* translators: %d: number of flagged sites */
-					_n( '%d monitored site currently has an active downtime or PageSpeed alert.', '%d monitored sites currently have active downtime or PageSpeed alerts.', $alert_count, 'dw-wp-monitor' ),
-					$alert_count
-				)
-			),
-			esc_url( admin_url( 'admin.php?page=dw-wpm-dashboard' ) ),
-			esc_html__( 'View Monitor Dashboard &rarr;', 'dw-wp-monitor' )
-		);
+		$s3_warn = get_option( 'dw_wpm_s3_quota_warning', false );
+		if ( is_array( $s3_warn ) && ! empty( $s3_warn['total_human'] ) ) {
+			printf(
+				'<div class="notice notice-warning"><p><strong>%s:</strong> %s <a href="%s">%s</a></p></div>',
+				esc_html__( 'DW WP Monitor Storage Alert', 'dw-wp-monitor' ),
+				esc_html(
+					sprintf(
+						'Your off-site S3/R2 backup bucket is at %s (%.1f%% of your %.1f GB limit).',
+						$s3_warn['total_human'],
+						(float) $s3_warn['percent_used'],
+						(float) $s3_warn['limit_gb']
+					)
+				),
+				esc_url( admin_url( 'admin.php?page=dw-wpm-settings#dw-wpm-s3-storage' ) ),
+				esc_html__( 'Inspect Storage Usage &rarr;', 'dw-wp-monitor' )
+			);
+		}
 	}
 
 	/**
@@ -856,6 +873,27 @@ class DW_WPM_Admin {
 			wp_send_json_error( array( 'message' => $res->get_error_message() ) );
 		}
 		wp_send_json_success( array( 'message' => __( 'Bucket connection verified! Ready for off-site full backups.', 'dw-wp-monitor' ) ) );
+	}
+
+	/**
+	 * AJAX: Fetch live S3/R2 bucket storage usage and evaluate quota warning.
+	 */
+	public function ajax_s3_usage() {
+		$this->verify_ajax();
+		$force = ! empty( $_POST['force'] );
+		$usage = DW_WPM_Offsite_Backup::check_storage_quota( $force );
+		if ( is_wp_error( $usage ) ) {
+			wp_send_json_error( array( 'message' => $usage->get_error_message() ) );
+		}
+		if ( empty( $usage ) ) {
+			wp_send_json_error( array( 'message' => __( 'Off-site S3/R2 storage is not configured.', 'dw-wp-monitor' ) ) );
+		}
+		wp_send_json_success(
+			array(
+				'usage'   => $usage,
+				'warn_gb' => (float) DW_WPM_Settings::get( 'offsite_warn_gb', 8.0 ),
+			)
+		);
 	}
 
 	/**

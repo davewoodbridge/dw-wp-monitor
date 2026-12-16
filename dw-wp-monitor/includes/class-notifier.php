@@ -180,6 +180,57 @@ class DW_WPM_Notifier {
 	}
 
 	/**
+	 * Send an off-site S3/R2 storage quota warning email.
+	 *
+	 * @param array $usage Bucket usage summary from DW_WPM_S3_Client::get_bucket_usage().
+	 * @param float $warn_gb Warning threshold in GB.
+	 */
+	public static function notify_storage_warning( $usage, $warn_gb ) {
+		$settings_url = admin_url( 'admin.php?page=dw-wpm-settings' );
+		$subject      = sprintf(
+			'Off-Site Storage Alert: %.2f GB / %.0f GB used (%.1f%%)',
+			(float) $usage['total_gb'],
+			(float) $usage['limit_gb'],
+			(float) $usage['percent_used']
+		);
+
+		$rows = '';
+		if ( ! empty( $usage['by_site'] ) && is_array( $usage['by_site'] ) ) {
+			foreach ( array_slice( $usage['by_site'], 0, 10 ) as $s ) {
+				$rows .= sprintf(
+					'<li><code>%s</code>: <strong>%s</strong> (%d files)</li>',
+					esc_html( $s['prefix'] ),
+					esc_html( $s['size_human'] ),
+					(int) $s['objects']
+				);
+			}
+		}
+
+		$body = sprintf(
+			'<p>Your off-site backup bucket is approaching its <strong>%.1f GB</strong> limit (warning threshold: %.1f GB).</p>
+			<ul>
+				<li><strong>Current Usage:</strong> <strong style="color:#b91c1c;">%s (%.2f GB / %.1f GB &mdash; %.1f%%)</strong></li>
+				<li><strong>Total Objects:</strong> %d</li>
+				<li><strong>Checked At:</strong> %s UTC</li>
+			</ul>
+			%s
+			<p>You can reduce retention count or delete older snapshots in <a href="%s">DW WP Monitor Settings</a>.</p>',
+			(float) $usage['limit_gb'],
+			(float) $warn_gb,
+			esc_html( $usage['total_human'] ),
+			(float) $usage['total_gb'],
+			(float) $usage['limit_gb'],
+			(float) $usage['percent_used'],
+			(int) $usage['object_count'],
+			esc_html( $usage['checked_at'] ),
+			$rows ? '<p><strong>Largest Sites in Bucket:</strong></p><ul>' . $rows . '</ul>' : '',
+			esc_url( $settings_url )
+		);
+
+		self::send_email( $subject, $body );
+	}
+
+	/**
 	 * Send a test email from the Settings page.
 	 *
 	 * @return bool

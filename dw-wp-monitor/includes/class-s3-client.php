@@ -371,4 +371,86 @@ class DW_WPM_S3_Client {
 		}
 		return $deleted;
 	}
+
+	/**
+	 * Calculate total storage used in the configured S3/R2/B2 bucket (cached 6 hours).
+	 *
+	 * @param bool $force_refresh Bypass transient cache.
+	 * @return array|WP_Error
+	 */
+	public static function get_bucket_usage( $force_refresh = false ) {
+		$cache_key = 'dw_wpm_s3_usage_cache';
+		if ( ! $force_refresh ) {
+			$cached = get_transient( $cache_key );
+			if ( is_array( $cached ) ) {
+				return $cached;
+			}
+		}
+
+		$objects = self::list_objects( '' );
+		if ( is_wp_error( $objects ) ) {
+			return $objects;
+		}
+
+		$total_bytes = 0;
+		$by_prefix   = array();
+
+		foreach ( $objects as $obj ) {
+			$sz           = (int) $obj['size'];
+			$total_bytes += $sz;
+			$slash        = strpos( (string) $obj['key'], '/' );
+			$top          = ( false !== $slash ) ? substr( (string) $obj['key'], 0, $slash ) : '(root)';
+			if ( ! isset( $by_prefix[ $top ] ) ) {
+				$by_prefix[ $top ] = array(
+					'prefix'  => $top,
+					'bytes'   => 0,
+					'objects' => 0,
+				);
+			}
+			$by_prefix[ $top ]['bytes'] += $sz;
+			++$by_prefix[ $top ]['objects'];
+		}
+
+		uasort(
+			$by_prefix,
+			static function ( $a, $b ) {
+				return $b['bytes'] - $a['bytes'];
+			}
+		);
+
+		$sites_list = array();
+		foreach ( $by_prefix as $p ) {
+			$sites_list[] = array(
+				'prefix'     => $p['prefix'],
+				'bytes'      => $p['bytes'],
+				'size_human' => size_format( $p['bytes'], 2 ),
+				'objects'    => $p['objects'],
+			);
+		}
+
+		$limit_gb    = max( 1.0, (float) DW_WPM_Settings::get( 'offsite_limit_gb', 10.0 ) );
+		$limit_bytes = (int) round( $limit_gb * 1000000000 ); // Decimal GB (matches Cloudflare R2 10 GB free tier).
+		$pct         = $limit_bytes > 0 ? round( ( $total_bytes / $limit_bytes ) * 100, 1 ) : 0.0;
+
+		$usage = array(
+			'total_bytes'  => $total_bytes,
+			'total_human'  => size_format( $total_bytes, 2 ),
+			'total_gb'     => round( $total_bytes / 1000000000, 3 ),
+			'limit_gb'     => $limit_gb,
+			'percent_used' => $pct,
+			'object_count' => count( $objects ),
+			'by_site'      => $sites_list,
+			'checked_at'   => current_time( 'mysql', true ),
+		);
+
+		set_transient( $cache_key, $usage, 6 * HOUR_IN_SECONDS );
+		return $usage;
+	}
+
+	/**
+	 * Clear cached bucket usage so next read fetches fresh totals.
+	 */
+	public static function clear_usage_cache() {
+		delete_transient( 'dw_wpm_s3_usage_cache' );
+	}
 }
