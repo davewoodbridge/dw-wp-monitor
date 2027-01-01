@@ -10,21 +10,25 @@ if ( ! defined( 'ABSPATH' ) ) {
 class DW_WPM_Monthly_Report {
 
 	/**
-	 * Daily cron handler: send monthly reports on or after the configured day of month
-	 * for any active site with monthly reporting enabled that hasn't been sent this month.
+	 * Daily cron handler: send monthly reports within a tight 2-day window starting on
+	 * the configured day of month (target_day through target_day + 1) for any active site
+	 * with monthly reporting enabled that hasn't been sent this month and existed during
+	 * the reporting period.
 	 */
 	public static function maybe_send_scheduled_reports() {
 		if ( ! DW_WPM_Settings::get( 'reports_enabled', true ) ) {
 			return;
 		}
 
-		$target_day  = (int) DW_WPM_Settings::get( 'reports_day_of_month', 1 );
+		$target_day  = max( 1, min( 28, (int) DW_WPM_Settings::get( 'reports_day_of_month', 1 ) ) );
 		$current_day = (int) gmdate( 'j' );
-		if ( $current_day < $target_day ) {
+		if ( $current_day < $target_day || $current_day > ( $target_day + 1 ) ) {
 			return;
 		}
 
 		$current_ym = gmdate( 'Y-m' );
+		$window     = self::get_period_window( 'last_month' );
+		$period_end = strtotime( $window['end_utc'] . ' UTC' );
 		$sites      = DW_WPM_DB::get_sites( true );
 
 		foreach ( $sites as $site ) {
@@ -35,6 +39,14 @@ class DW_WPM_Monthly_Report {
 			// Skip if already sent during the current calendar month.
 			if ( ! empty( $site->report_last_sent_at ) && 0 === strpos( (string) $site->report_last_sent_at, $current_ym ) ) {
 				continue;
+			}
+
+			// Skip if the site was added after the reporting period ended (prevents blank prior-month reports).
+			if ( ! empty( $site->created_at ) ) {
+				$created_ts = strtotime( $site->created_at . ' UTC' );
+				if ( $created_ts && $period_end && $created_ts > $period_end ) {
+					continue;
+				}
 			}
 
 			self::send_report_for_site( $site, 'last_month' );
